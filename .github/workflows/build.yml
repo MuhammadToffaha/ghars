@@ -31,9 +31,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # version 1.0.N. N starts one higher than the run number: 1.0.1 was already built in the arkhas repo before غرس got its own repo
+      - name: Version
+        run: echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
+
       - name: Build signed APK
-        env:
-          VERSION_CODE: ${{ github.run_number }}
         run: |
           chmod +x gradlew
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -48,8 +50,8 @@ jobs:
       - name: Publish GitHub Release (the app updates itself from here)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.run_number }}
-          name: غرس 1.0.${{ github.run_number }}
+          tag_name: v${{ env.VERSION_CODE }}
+          name: غرس 1.0.${{ env.VERSION_CODE }}
           body: |
             ${{ github.event.head_commit.message || 'Manual build' }}
 
