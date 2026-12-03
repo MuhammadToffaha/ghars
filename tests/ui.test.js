@@ -44,7 +44,7 @@ let failed = 0; const ok = (c, m) => { if (!c) { failed++; console.log('❌', m)
   await p.evaluate(() => App.close());
 
   // 🌴 the test must not depend on the weekday: no rest days for now
-  await p.evaluate(() => { const s = JSON.parse(localStorage.ghars); s.kids.forEach(k => { k.off = []; }); localStorage.ghars = JSON.stringify(s); });
+  await p.evaluate(() => { const s = JSON.parse(localStorage.ghars); s.kids.forEach(k => { k.off = []; k.home = { new: true, near: [0, 1, 2, 3, 4, 5, 6], far: [0, 1, 2, 3, 4, 5, 6] }; }); localStorage.ghars = JSON.stringify(s); });
   await p.reload(); await p.waitForTimeout(300); await p.locator('.kid').first().click();
 
   // 📋 today's plan
@@ -107,6 +107,11 @@ let failed = 0; const ok = (c, m) => { if (!c) { failed++; console.log('❌', m)
   ok((await st()).kids[0].tasks.find(t => t.type === 'far').status === 'done', '✅ far review from the sheikh ticked');
   await p.evaluate(() => App.tab('hifz'));
   ok((await p.textContent('#hifzBody')).includes('سجل الحصص') && await p.locator('#hifzBody .por').count() >= 40, 'sessions log in المحفوظ');
+
+  // 🏠 home plan days
+  await p.evaluate(() => App.tab('kset'));
+  await p.locator('#ksetBody .card', { hasText: 'خطة مراجعة البيت' }).locator('.chips').nth(1).locator('button').first().click();
+  ok(!(await st()).kids[0].home.far.includes(6), 'far days editable (السبت off)');
 
   // 🌴 Friday
   await p.evaluate(() => App.tab('kset')); await p.click('#ksetBody >> .card:has-text("أيام الإجازة") >> text=الجمعة');

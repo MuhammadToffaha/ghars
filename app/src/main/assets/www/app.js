@@ -133,6 +133,7 @@
       ${p.items.length || p.off ? '' : `<div class="card empty">لسه مفيش محفوظ مسجّل 🌱<br><br><button class="btn" onclick="App.oldForm()">📚 أضف المحفوظ القديم</button><br><button class="btn ghost" onclick="App.portionForm()">➕ أضف من آية لآية</button></div>`}
       ${darBlock()}
       <div class="sec" style="color:var(--g);margin-top:22px">🏠 مراجعة البيت<span>خطتك انت، غير مطلوب الشيخ</span><i></i></div>
+      ${p.off ? '' : `<div class="hnote">${p.home.near || p.home.far ? `📅 النهارده يوم ${[p.home.near ? '🟡 القريب' : '', p.home.far ? '🔵 البعيد' : ''].filter(Boolean).join(' و')}` : `🟢 النهارده ${p.home.new ? 'الجديد بس' : 'تثبيت'}`} • 🟡 القريب: ${p.home.nearDays.join(' و') || '—'} • 🔵 البعيد: ${p.home.farDays.join(' و') || '—'}</div>`}
       ${sec('new', by.new, ' • ×2')}${sec('near', by.near, p.nearTurns > 1 ? ` • على ${p.nearTurns} أيام` : '')}${sec('far', by.far, p.farCycle ? ` • دورة كاملة كل ${p.farCycle} يوم` : '')}${sec('prep', by.prep)}
       ${p.items.length ? `<p class="muted" style="text-align:center;font-weight:700;font-size:13px">⏱️ الأوقات تقريبية: ${k.minPage} دقايق للصفحة (تتغير من الإعدادات)</p>` : ''}`;
     if (run) tick();
@@ -423,6 +424,12 @@
         <div class="chips">${dn.map(d => `<button class="${k.days.includes(d) ? 'on' : ''}" onclick="App.toggleDay(${d})">${L.DAYS[d]}</button>`).join('')}</div></div>
       <div class="card"><b>🌴 أيام الإجازة</b><p class="muted" style="font-size:13px;font-weight:700;margin:4px 0 10px">مفيش خطة مراجعة في اليوم ده، ومبيقطعش 🔥 الأيام ورا بعض</p>
         <div class="chips">${dn.map(d => `<button class="${(k.off || []).includes(d) ? 'on' : ''}" onclick="App.toggleOff(${d})">${L.DAYS[d]}</button>`).join('')}</div></div>
+      <div class="card"><b>🏠 خطة مراجعة البيت</b><p class="muted" style="font-size:13px;font-weight:700;margin:4px 0 10px">انت بتختار البيت يراجع إيه وإمتى (غير مطلوب الشيخ)</p>
+        <div class="set" style="padding-top:0"><span>🟢 الجديد كل يوم</span><label class="switch"><input type="checkbox" ${k.home.new !== false ? 'checked' : ''} onchange="App.homeNew(this.checked)"><span></span></label></div>
+        <p style="font-weight:800;margin:10px 4px 6px;color:var(--near)">🟡 الماضي القريب — أيام (${k.home.near.length} في الأسبوع)</p>
+        <div class="chips">${dn.map(d => `<button class="${k.home.near.includes(d) ? 'on' : ''}" onclick="App.homeDay('near',${d})">${L.DAYS[d]}</button>`).join('')}</div>
+        <p style="font-weight:800;margin:12px 4px 6px;color:var(--far)">🔵 الماضي البعيد — أيام (${k.home.far.length} في الأسبوع)</p>
+        <div class="chips">${dn.map(d => `<button class="${k.home.far.includes(d) ? 'on' : ''}" onclick="App.homeDay('far',${d})">${L.DAYS[d]}</button>`).join('')}</div></div>
       <div class="card"><b>🎯 وقت المراجعة كل يوم</b><div class="chips" style="margin-top:10px">${[60, 90, 120, 150, 180].map(m => `<button class="${k.target === m ? 'on' : ''}" onclick="App.kset('target',${m})">${fmtMin(m)}</button>`).join('')}</div></div>
       <div class="card"><b>🟡 الماضي القريب لحد كام يوم؟</b><p class="muted" style="font-size:13px;font-weight:700;margin:4px 0 10px">اللي اتحفظ من الدار من أقل من كده = قريب (بيتراجع كل يوم). الأقدم = بعيد (بيتراجع بالدور).</p>
         <div class="chips">${[7, 14, 21, 30, 45, 60, 90].map(m => `<button class="${k.nearDays === m ? 'on' : ''}" onclick="App.kset('nearDays',${m})">${m} يوم</button>`).join('')}</div></div>
@@ -433,6 +440,8 @@
       <button class="btn ghost" onclick="App.kidForm('${k.id}')">✏️ الاسم والصورة</button>
       <button class="btn ghost" style="margin-top:10px;color:var(--red)" onclick="App.delKid('${k.id}')">🗑️ مسح بروفايل ${esc(k.name)}</button>`;
   }
+  function homeDay(part, d) { const k = K(), a = k.home[part]; k.home[part] = a.includes(d) ? a.filter(x => x !== d) : a.concat(d); k.farDay = null; save(); renderKset(); }
+  function homeNew(on) { K().home.new = on; K().farDay = null; save(); toast(on ? '🟢 الجديد كل يوم' : 'الجديد مش في خطة البيت'); }
   function toggleOff(d) { const k = K(); k.off = (k.off || []).includes(d) ? k.off.filter(x => x !== d) : (k.off || []).concat(d); k.farDay = null; save(); renderKset(); }
   function toggleDay(d) { const k = K(); k.days = k.days.includes(d) ? k.days.filter(x => x !== d) : k.days.concat(d); save(); renderKset(); }
   function kset(key, v) { K()[key] = v; K().farDay = null; save(); renderKset(); toast('✅ اتحفظ'); }
@@ -487,7 +496,7 @@
   function onInstallMsg(m) { toast(m); if (/فشل|⚠️|🔐/.test(m)) unpop(); }
 
   window.App = {
-    taskPop, doneTask, finishTask, undoTask, delTask, taskForm, saveTask, rep, sessionForm, sesRec, sesOn, saveSession, tType, sessionPop, delSession, toggleOff,
+    taskPop, doneTask, finishTask, undoTask, delTask, taskForm, saveTask, rep, sessionForm, sesRec, sesOn, saveSession, tType, homeDay, homeNew, sessionPop, delSession, toggleOff,
     readQ, home, tab, openKid, kidForm, saveKid, startTimer, pauseTimer, addManual, doManual, itemTap, doRate, portionForm, toggleList, filterS, pickS, pfIn, step,
     wholeS, openPf, pfSet, savePortion, delPortion, doDel, oldForm, pickOld, pickRange, saveOld, shareReport, toggleDay, kset, saveRemind, delKid, doDelKid,
     appSettings, setDark, pref, backup, restore, onImport, doImport, checkNow, onUpdate, showUpdate, doUpdate, onProgress, onInstallMsg, close, unpop, render,

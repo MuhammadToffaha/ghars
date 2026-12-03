@@ -144,6 +144,22 @@ t('🏠 home review ≠ 🕌 the sheikh\'s list (new + near + far)', () => {
   assert.ok(L.report(k, T).includes('🟡 ماضي قريب') && L.report(k, T).includes('🟢 حفظ'));
 });
 
+t('🏠 home plan follows the parent: الجديد every day, القريب/البعيد on 2 days', () => {
+  const k = kid(); k.target = 60;
+  assert.deepStrictEqual(k.home, { new: true, near: [0, 3], far: [0, 3] }, 'default: Sunday + Wednesday');
+  const wed = L.plan(k, T, 0), thu = L.plan(k, '2026-12-03', 0), sun = L.plan(k, '2026-12-06', 0);
+  const kinds = p => [...new Set(p.items.map(x => x.kind))].sort();
+  assert.ok(kinds(wed).includes('near') && kinds(wed).includes('far'), 'Wednesday: near + far');
+  assert.ok(!kinds(thu).includes('near') && !kinds(thu).includes('far') && kinds(thu).includes('new'), 'Thursday: الجديد only (+ prep/rounds)');
+  assert.ok(kinds(sun).includes('far') && sun.home.far && !thu.home.far);
+  assert.deepStrictEqual(wed.home.nearDays, ['الأحد', 'الأربعاء']);
+  let n = 0; for (let i = 0; i < 7; i++) if (L.plan(k, L.addDays(T, i), 0).items.some(x => x.kind === 'far')) n++;
+  assert.strictEqual(n, 2, 'far twice a week');
+  k.home.near = [4]; assert.ok(L.plan(k, '2026-12-03', 0).items.some(x => x.kind === 'near'), 'days are a setting');
+  k.home.new = false; assert.ok(!L.plan(k, '2026-12-03', 0).items.some(x => x.kind === 'new'), 'الجديد can be turned off');
+  assert.deepStrictEqual(L.migrate({ kids: [{ id: 'a', portions: [] }] }).kids[0].home.far, [0, 3]);
+});
+
 t('🌴 Friday is a rest day: no plan, streak not broken', () => {
   const k = kid(); const FRI = '2026-12-04';
   assert.ok(L.isOffDay(k, FRI) && !L.isOffDay(k, T));

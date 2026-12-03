@@ -13,7 +13,7 @@
   const KINDS = { task: { name: 'المطلوب حفظه', icon: '🎯', c: '#e0681f' }, prep: { name: 'تحضير الجديد', icon: '🎧', c: '#8e5cd9' }, new: { name: 'الجديد', icon: '🟢', c: '#22a55b' }, near: { name: 'الماضي القريب', icon: '🟡', c: '#e6a100' }, far: { name: 'الماضي البعيد', icon: '🔵', c: '#2f80ed' } };
 
   function newKid(name, av) {
-    return { id: uid(), name: name || 'بطل القرآن', av: av || '🌱', days: [6, 1, 2, 4], off: [5], target: 60, minPage: 5, nearDays: 30, remind: '17:00',
+    return { id: uid(), name: name || 'بطل القرآن', av: av || '🌱', days: [6, 1, 2, 4], off: [5], home: { new: true, near: [0, 3], far: [0, 3] }, target: 60, minPage: 5, nearDays: 30, remind: '17:00',
       portions: [], tasks: [], sessions: [], log: {}, weak: {}, farNext: 0, farDay: null };
   }
   function newState() { return { v: 1, current: '', kids: [] }; }
@@ -24,6 +24,8 @@
       k.target = Math.max(15, Number(k.target) || 60); k.minPage = Math.max(1, Number(k.minPage) || 5); k.nearDays = Math.max(1, Number(k.nearDays) || 30);
       k.portions = k.portions.filter(p => validRange(p.s, p.a, p.b));
       if (!Array.isArray(k.off)) k.off = [5];
+      if (!k.home || typeof k.home !== 'object') k.home = { new: true, near: [0, 3], far: [0, 3] };
+      if (k.home.new === undefined) k.home.new = true; for (const x of ['near', 'far']) if (!Array.isArray(k.home[x])) k.home[x] = [0, 3];
       k.tasks = (Array.isArray(k.tasks) ? k.tasks : []).filter(t => validRange(t.s, t.a, t.b)); if (!Array.isArray(k.sessions)) k.sessions = [];
     }
     return s;
@@ -102,13 +104,15 @@
   const isLessonDay = (kid, date) => kid.days.includes(parse(date).getDay());
   /** 🌴 rest day (Friday by default): no review plan, and it never breaks the 🔥 streak */
   const isOffDay = (kid, date) => (kid.off || []).includes(parse(date).getDay());
+  /** 🏠 home-plan preferences: الجديد every day (on/off), الماضي القريب / البعيد only on the chosen weekdays (2 a week by default) */
+  const homeHas = (kid, part, date) => { const h = kid.home || {}; return part === 'new' ? h.new !== false : (h[part] || []).includes(parse(date).getDay()); };
 
   /** The plan for one day. Order: 🟢 new (×2, it must be solid) → ⚠️ weak spots → 🟡 near (all, or in turns if too long) → 🔵 far (rotation) →
       if time is left: 🔁 more rounds of new + near until the target minutes are reached. Pure: does not change the kid. */
   function plan(kid, date, farStart) {
     const day = date || dayStr(), g = groups(kid, day), items = [], B = kid.target;
     let used = 0;
-    if (isOffDay(kid, day)) return { date: day, items, total: 0, target: B, off: true, lesson: false, lessonAdded: false, nearTurns: 1, farTaken: 0, farUnits: 0, farCycle: 0 };
+    if (isOffDay(kid, day)) return { date: day, items, total: 0, target: B, off: true, home: {}, lesson: false, lessonAdded: false, nearTurns: 1, farTaken: 0, farUnits: 0, farCycle: 0 };
     const push = (kind, u, k, tag) => {
       const m = mins(kid, u, k), it = { key: kind + ':' + u.s + ':' + u.a + ':' + u.b + (u.s2 ? '-' + u.s2 : '') + (tag || ''), kind, s: u.s, a: u.a, b: u.b, pid: u.pid, min: m, tag: tag || '' };
       if (u.parts) Object.assign(it, { s2: u.s2, pids: u.pids, parts: u.parts }); items.push(it); used += m;
@@ -117,19 +121,20 @@
     const darParts = (kid.tasks || []).filter(t => t.status === 'todo' && ttype(t) !== 'new');
     const isDar = u => darParts.some(t => t.s === u.s && t.a <= u.b && t.b >= u.a) || (u.parts || []).some(v => darParts.some(t => t.s === v.s));
     // 🟢 new: recite it twice
-    for (const p of g.new) for (const u of units(p, 2)) push('new', u, 2);
+    const doNew = homeHas(kid, 'new', day), doNear = homeHas(kid, 'near', day), doFar = homeHas(kid, 'far', day);
+    if (doNew) for (const p of g.new) for (const u of units(p, 2)) push('new', u, 2);
     // ⚠️ weak spots from earlier days
     const weak = kid.portions.filter(p => (kid.weak[p.id] || 0) > 0 && kindOf(kid, p, day) !== 'new').sort((x, y) => kid.weak[y.id] - kid.weak[x.id]).slice(0, 3);
-    for (const p of weak) push(kindOf(kid, p, day), units(p, 2)[0], 1, ':weak');
+    for (const p of weak) { const u = units(p, 2)[0]; if (!isDar(u)) push(kindOf(kid, p, day), u, 1, ':weak'); }
     // 🟡 near: every day; if it takes more than half the time, in turns
     const nearU = g.near.flatMap(p => units(p, 2)), nearMin = nearU.reduce((x, u) => x + mins(kid, u), 0);
     const turns = Math.max(1, Math.ceil(nearMin / (B * 0.5)));
     const turn = turns > 1 ? (((daysBetween('2026-01-01', day) % turns) + turns) % turns) : 0;
-    nearU.forEach((u, i) => { if (i % turns === turn && !isDar(u)) push('near', u); });
+    if (doNear) nearU.forEach((u, i) => { if (i % turns === turn && !isDar(u)) push('near', u); });
     // 🔵 far: continue the rotation where yesterday stopped
     const farU = packShort(g.far.flatMap(p => units(p, 2)));
     let farTaken = 0;
-    if (farU.length) {
+    if (farU.length && doFar) {
       const start = (((farStart != null ? farStart : 0) % farU.length) + farU.length) % farU.length;
       do { const u = farU[(start + farTaken) % farU.length]; if (!isDar(u)) push('far', u); farTaken++; } while (used < B && farTaken < farU.length);
     }
@@ -143,7 +148,8 @@
     }
     const farMin = farU.reduce((x, u) => x + mins(kid, u), 0), farDaily = items.filter(x => x.kind === 'far').reduce((x, y) => x + y.min, 0);
     const dar = (kid.tasks || []).filter(t => t.status === 'todo' || t.done === day);
-    return { date: day, items, dar, total: used, target: B, off: false, lesson: isLessonDay(kid, day), lessonAdded: g.new.some(p => p.date === day) || kid.sessions.some(x => x.date === day),
+    const wk = part => ((kid.home || {})[part] || []).slice().sort((x, y) => ((x + 1) % 7) - ((y + 1) % 7)).map(d => DAYS[d]);
+    return { date: day, items, dar, total: used, target: B, off: false, home: { new: doNew, near: doNear, far: doFar, nearDays: wk('near'), farDays: wk('far') }, lesson: isLessonDay(kid, day), lessonAdded: g.new.some(p => p.date === day) || kid.sessions.some(x => x.date === day),
       nearTurns: turns, farTaken, farUnits: farU.length, farCycle: farDaily ? Math.ceil(farMin / farDaily) : 0 };
   }
   /** what probably comes next: the rest of the newest lesson's surah, else the surah before it (kids go from An-Nas backwards) */
@@ -249,7 +255,7 @@
       `📖 المحفوظ: ${tot.ayahs} آية • ${tot.surahs} سورة كاملة • ${tot.pct.toFixed(1)}% من القرآن\nبارك الله فيه 🤲`;
   }
 
-  const api = { Q, pad, dayStr, addDays, daysBetween, DAYS, KINDS, newKid, newState, migrate, validRange, addPortion, label, pagesP, lastLesson, isOffDay,
+  const api = { Q, pad, dayStr, addDays, daysBetween, DAYS, KINDS, newKid, newState, migrate, validRange, addPortion, label, pagesP, lastLesson, isOffDay, homeHas,
     kindOf, groups, packShort, nextLesson, pendingTasks, nextDarDay, addTask, completeTask, reopenTask, addSession, GRADES, taskLabel, TTYPES, ttype, memorized, totals, units, isLessonDay, plan, todayPlan, rate, unrate, addMinutes, streak, week, report, logOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GL = api;
 })(this);
