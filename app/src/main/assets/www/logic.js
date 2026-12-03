@@ -113,8 +113,9 @@
       const m = mins(kid, u, k), it = { key: kind + ':' + u.s + ':' + u.a + ':' + u.b + (u.s2 ? '-' + u.s2 : '') + (tag || ''), kind, s: u.s, a: u.a, b: u.b, pid: u.pid, min: m, tag: tag || '' };
       if (u.parts) Object.assign(it, { s2: u.s2, pids: u.pids, parts: u.parts }); items.push(it); used += m;
     };
-    // 🎯 what the sheikh gave for next time: memorize it first (reading it many times takes ~3× a review)
-    for (const t of pendingTasks(kid)) { const m = mins(kid, t, 3); items.push({ key: 'task:' + t.id, kind: 'task', s: t.s, a: t.a, b: t.b, tid: t.id, pid: '', min: m, tag: '' }); used += m; }
+    // 🏠 home review is its own plan: the sheikh's list (🕌 مطلوب الدار) is shown apart, and the parts he asked for are left out here
+    const darParts = (kid.tasks || []).filter(t => t.status === 'todo' && ttype(t) !== 'new');
+    const isDar = u => darParts.some(t => t.s === u.s && t.a <= u.b && t.b >= u.a) || (u.parts || []).some(v => darParts.some(t => t.s === v.s));
     // 🟢 new: recite it twice
     for (const p of g.new) for (const u of units(p, 2)) push('new', u, 2);
     // ⚠️ weak spots from earlier days
@@ -124,29 +125,30 @@
     const nearU = g.near.flatMap(p => units(p, 2)), nearMin = nearU.reduce((x, u) => x + mins(kid, u), 0);
     const turns = Math.max(1, Math.ceil(nearMin / (B * 0.5)));
     const turn = turns > 1 ? (((daysBetween('2026-01-01', day) % turns) + turns) % turns) : 0;
-    nearU.forEach((u, i) => { if (i % turns === turn) push('near', u); });
+    nearU.forEach((u, i) => { if (i % turns === turn && !isDar(u)) push('near', u); });
     // 🔵 far: continue the rotation where yesterday stopped
     const farU = packShort(g.far.flatMap(p => units(p, 2)));
     let farTaken = 0;
     if (farU.length) {
       const start = (((farStart != null ? farStart : 0) % farU.length) + farU.length) % farU.length;
-      do { push('far', farU[(start + farTaken) % farU.length]); farTaken++; } while (used < B && farTaken < farU.length);
+      do { const u = farU[(start + farTaken) % farU.length]; if (!isDar(u)) push('far', u); farTaken++; } while (used < B && farTaken < farU.length);
     }
     // 🔁 extra rounds when there is not much memorized yet
     const base = items.filter(x => x.kind === 'new' || x.kind === 'near');
     for (let r = 2; used < B && base.length && r <= 6; r++) for (const x of base) { if (used >= B) break; push(x.kind, x, 1, ':r' + r); items[items.length - 1].round = r; }
     // 🎧 still time left (little memorized): listen to + prepare the next lesson
-    if (used < B && !pendingTasks(kid).length) {
+    if (used < B && !pendingTasks(kid, 'new').length) {
       const nx = nextLesson(kid, day);
       if (nx) { const m = Math.round(B - used); items.push({ key: 'prep:' + nx.s + ':' + nx.a + ':' + nx.b, kind: 'prep', s: nx.s, a: nx.a, b: nx.b, pid: '', min: m, tag: '' }); used += m; }
     }
     const farMin = farU.reduce((x, u) => x + mins(kid, u), 0), farDaily = items.filter(x => x.kind === 'far').reduce((x, y) => x + y.min, 0);
-    return { date: day, items, total: used, target: B, off: false, lesson: isLessonDay(kid, day), lessonAdded: g.new.some(p => p.date === day) || kid.sessions.some(x => x.date === day),
+    const dar = (kid.tasks || []).filter(t => t.status === 'todo' || t.done === day);
+    return { date: day, items, dar, total: used, target: B, off: false, lesson: isLessonDay(kid, day), lessonAdded: g.new.some(p => p.date === day) || kid.sessions.some(x => x.date === day),
       nearTurns: turns, farTaken, farUnits: farU.length, farCycle: farDaily ? Math.ceil(farMin / farDaily) : 0 };
   }
   /** what probably comes next: the rest of the newest lesson's surah, else the surah before it (kids go from An-Nas backwards) */
   function nextLesson(kid, day) {
-    const open = pendingTasks(kid).map(t => ({ s: t.s, a: t.a, b: t.b, date: t.given }));
+    const open = pendingTasks(kid, 'new').map(t => ({ s: t.s, a: t.a, b: t.b, date: t.given }));
     const dar = kid.portions.filter(p => p.src === 'dar').concat(open).sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : y.b - x.b));
     const m = memorized(kid), free = (s, a) => !(m[s] && m[s].has(a)) && !open.some(t => t.s === s && a >= t.a && a <= t.b);
     let s = dar.length ? dar[0].s : 114, a = dar.length ? dar[0].b + 1 : 1;
@@ -159,24 +161,33 @@
     return null;
   }
   // ---------- 🎯 tasks (المطلوب للحصة الجاية) + 📒 sessions ----------
-  const pendingTasks = kid => (kid.tasks || []).filter(t => t.status === 'todo').sort((x, y) => (x.given < y.given ? -1 : 1));
+  /** type: 'new' = حفظ جديد • 'near' = ماضي قريب • 'far' = ماضي بعيد (what the sheikh asks to recite next time) */
+  const ttype = t => t.type || 'new';
+  const pendingTasks = (kid, type) => (kid.tasks || []).filter(t => t.status === 'todo' && (!type || ttype(t) === type)).sort((x, y) => (x.given < y.given ? -1 : 1));
   function nextDarDay(kid, day) { for (let i = 1; i <= 7; i++) { const d = addDays(day, i); if (isLessonDay(kid, d)) return d; } return addDays(day, 1); }
   function addTask(kid, s, a, b, opt) {
     s = Number(s); a = Number(a); b = Number(b); if (!validRange(s, a, b)) throw new Error('range');
     const o = opt || {}, given = o.date || dayStr();
-    const t = { id: uid(), s, a, b, note: o.note || '', given, due: o.due || nextDarDay(kid, given), status: 'todo', reps: 0 };
+    const t = { id: uid(), type: ['near', 'far'].includes(o.type) ? o.type : 'new', s, a, b, note: o.note || '', given, due: o.due || nextDarDay(kid, given), status: 'todo', reps: 0 };
     kid.tasks.push(t); return t;
   }
-  /** ✅ memorized: it becomes 🟢 الجديد (a lesson portion dated that day) */
+  /** ✅ new: memorized → it becomes 🟢 الجديد (a lesson portion dated that day).
+      ✅ near / far: recited → if it was not recorded as memorized yet, it is added (fixed 🟡 / 🔵); «محتاج إعادة» marks it weak. */
   function completeTask(kid, id, day, grade) {
     const t = kid.tasks.find(x => x.id === id); if (!t || t.status === 'done') return null;
-    const d = day || dayStr(), p = addPortion(kid, t.s, t.a, t.b, { src: 'dar', date: d });
-    Object.assign(t, { status: 'done', done: d, grade: grade || 0, pid: p.id }); kid.farDay = null; return p;
+    const d = day || dayStr(); let p = null;
+    if (ttype(t) === 'new') p = addPortion(kid, t.s, t.a, t.b, { src: 'dar', date: d });
+    else {
+      const m = memorized(kid)[t.s]; let all = true; for (let a = t.a; a <= t.b; a++) if (!(m && m.has(a))) all = false;
+      if (!all) p = addPortion(kid, t.s, t.a, t.b, { src: 'old', kind: ttype(t), date: d });
+      if (grade === 1) for (const q of kid.portions) if (q.s === t.s && q.a <= t.b && q.b >= t.a) kid.weak[q.id] = (kid.weak[q.id] || 0) + 2;
+    }
+    Object.assign(t, { status: 'done', done: d, grade: grade || 0, pid: p ? p.id : '' }); kid.farDay = null; return p || t;
   }
   /** ↩️ undo a ✅ (removes the portion it made) */
   function reopenTask(kid, id) {
     const t = kid.tasks.find(x => x.id === id); if (!t || t.status !== 'done') return;
-    kid.portions = kid.portions.filter(p => p.id !== t.pid); delete kid.weak[t.pid];
+    if (t.pid) { kid.portions = kid.portions.filter(p => p.id !== t.pid); delete kid.weak[t.pid]; }
     Object.assign(t, { status: 'todo', done: '', grade: 0, pid: '' }); kid.farDay = null;
   }
   const GRADES = ['', 'محتاج إعادة', 'جيد', 'جيد جداً', 'ممتاز'];
@@ -184,11 +195,14 @@
   function addSession(kid, o) {
     const day = o.date || dayStr(), done = [];
     for (const r of o.recited || []) { if (r.ok) { completeTask(kid, r.id, day, r.grade); done.push(r.id); } }
-    let next = null; if (o.next) next = addTask(kid, o.next.s, o.next.a, o.next.b, { date: day, note: o.next.note || '' });
-    const ss = { id: uid(), date: day, grade: o.grade || 0, note: o.note || '', done, next: next ? next.id : '' };
+    const want = (o.nexts || []).concat(o.next ? [Object.assign({ type: 'new' }, o.next)] : []);
+    const made = want.map(n => addTask(kid, n.s, n.a, n.b, { date: day, note: n.note || '', type: n.type || 'new' }));
+    const nw = made.find(t => t.type === 'new');
+    const ss = { id: uid(), date: day, grade: o.grade || 0, note: o.note || '', done, next: nw ? nw.id : '', nexts: made.map(t => t.id) };
     kid.sessions.push(ss); kid.sessions.sort((x, y) => (x.date < y.date ? -1 : 1)); return ss;
   }
   const taskLabel = t => label(t);
+  const TTYPES = { new: { name: 'حفظ جديد', icon: '🎯', c: '#e0681f' }, near: { name: 'ماضي قريب', icon: '🟡', c: '#e6a100' }, far: { name: 'ماضي بعيد', icon: '🔵', c: '#2f80ed' } };
 
   /** today's plan, keeping the far rotation fixed for the whole day (and moving on tomorrow) */
   function todayPlan(kid, date) {
@@ -230,12 +244,12 @@
     return `🌱 تقرير غرس — ${kid.name}\n📅 آخر 7 أيام: ${w.reduce((x, y) => x + y.min, 0)} دقيقة مراجعة (${w.filter(x => x.min >= kid.target).length} من ${w.filter(x => !x.off).length} يوم وصل للهدف)\n` +
       `🔥 أيام ورا بعض: ${streak(kid, t)}\n🟢 الجديد: ${g.new.map(label).join('، ') || '—'}\n` +
       (lessons.length ? `🕌 حصص الدار: ${lessons.map(label).join('، ')}\n` : '') +
-      (pendingTasks(kid).length ? `🎯 المطلوب للحصة الجاية: ${pendingTasks(kid).map(label).join('، ')}\n` : '') +
+      (pendingTasks(kid).length ? `🎯 المطلوب للحصة الجاية:\n` + ['new', 'near', 'far'].map(ty => pendingTasks(kid, ty).length ? `  ${{ new: '🟢 حفظ', near: '🟡 ماضي قريب', far: '🔵 ماضي بعيد' }[ty]}: ${pendingTasks(kid, ty).map(label).join('، ')}\n` : '').join('') : '') +
       (kid.sessions.length && kid.sessions[kid.sessions.length - 1].note ? `💬 ملاحظة الشيخ: ${kid.sessions[kid.sessions.length - 1].note}\n` : '') +
       `📖 المحفوظ: ${tot.ayahs} آية • ${tot.surahs} سورة كاملة • ${tot.pct.toFixed(1)}% من القرآن\nبارك الله فيه 🤲`;
   }
 
   const api = { Q, pad, dayStr, addDays, daysBetween, DAYS, KINDS, newKid, newState, migrate, validRange, addPortion, label, pagesP, lastLesson, isOffDay,
-    kindOf, groups, packShort, nextLesson, pendingTasks, nextDarDay, addTask, completeTask, reopenTask, addSession, GRADES, taskLabel, memorized, totals, units, isLessonDay, plan, todayPlan, rate, unrate, addMinutes, streak, week, report, logOf };
+    kindOf, groups, packShort, nextLesson, pendingTasks, nextDarDay, addTask, completeTask, reopenTask, addSession, GRADES, taskLabel, TTYPES, ttype, memorized, totals, units, isLessonDay, plan, todayPlan, rate, unrate, addMinutes, streak, week, report, logOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GL = api;
 })(this);

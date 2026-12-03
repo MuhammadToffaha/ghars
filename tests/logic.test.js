@@ -101,7 +101,7 @@ t('🎯 المطلوب حفظه → ✅ → becomes 🟢 الجديد', () => {
   const k = kid(); k.target = 60;
   const t = L.addTask(k, 75, 1, 10, { date: T, note: 'بالتجويد' });
   assert.strictEqual(t.due, '2026-12-03', 'due = next dar day (Thursday)');
-  let p = L.plan(k, T, 0); assert.strictEqual(p.items[0].kind, 'task'); assert.strictEqual(p.items[0].tid, t.id);
+  let p = L.plan(k, T, 0); assert.ok(!p.items.some(x => x.tid), 'home review never holds the sheikh list'); assert.ok(p.dar.some(x => x.id === t.id), 'the task is in the dar list');
   assert.ok(!p.items.some(x => x.kind === 'prep'), 'no "prepare next lesson" while a task is open');
   assert.deepStrictEqual([L.nextLesson(k, T).s, L.nextLesson(k, T).a], [75, 11], 'next suggestion skips what is already given');
   L.completeTask(k, t.id, '2026-12-03', 4);
@@ -120,6 +120,28 @@ t('🕌 a dar session: recite, grade, next task, note', () => {
   assert.strictEqual(L.pendingTasks(k).length, 2); assert.ok(L.plan(k, T, 0).lessonAdded, 'session counts as today\'s lesson');
   assert.ok(L.report(k, T).includes('المطلوب للحصة الجاية') && L.report(k, T).includes('ما شاء الله'));
   assert.throws(() => L.addTask(k, 75, 1, 41), 'Al-Qiyama has 40 ayat');
+});
+
+t('🏠 home review ≠ 🕌 the sheikh\'s list (new + near + far)', () => {
+  const k = kid(); k.target = 60;
+  const before = L.plan(k, T, 0).items.filter(x => x.s === 113 || (x.parts || []).some(v => v.s === 113)).length; assert.ok(before > 0, 'Al-Falaq is in the far rotation');
+  const ss = L.addSession(k, { date: '2026-12-01', nexts: [{ type: 'new', s: 75, a: 1, b: 10 }, { type: 'near', s: 77, a: 1, b: 25, note: 'بالتجويد' }, { type: 'far', s: 113, a: 1, b: 5 }] });
+  assert.strictEqual(ss.nexts.length, 3); assert.deepStrictEqual(k.tasks.map(L.ttype), ['new', 'near', 'far']);
+  const p = L.plan(k, T, 0);
+  assert.strictEqual(p.dar.length, 3, 'three items for the dar');
+  assert.ok(!p.items.some(x => x.s === 113 || (x.parts || []).some(v => v.s === 113)), 'what the sheikh asked is not repeated in home review');
+  assert.ok(!p.items.some(x => x.s === 77 && x.a <= 25), 'near part he asked is left out too');
+  assert.ok(p.total >= 60, 'home review still fills its time: ' + p.total);
+  // ✅ recited at the dar
+  const far = k.tasks.find(t => L.ttype(t) === 'far'); L.completeTask(k, far.id, T, 1);
+  assert.strictEqual(far.status, 'done'); assert.ok(Object.keys(k.weak).length > 0, '«محتاج إعادة» on a far part marks it weak at home');
+  assert.ok(!k.portions.some(p => p.id === far.pid), 'already memorized → no duplicate portion');
+  const nr = L.addTask(k, 78, 1, 40, { type: 'near' }); const before2 = k.portions.length; L.completeTask(k, nr.id, T, 4);
+  assert.strictEqual(k.portions.length, before2, 'النبأ is already memorized → nothing added');
+  const nr2 = L.addTask(k, 67, 1, 30, { type: 'far' }); L.completeTask(k, nr2.id, T, 3);
+  assert.ok(k.portions.some(p => p.s === 67 && p.kind === 'far' && p.src === 'old'), 'a far part not recorded yet is added as memorized (🔵)');
+  L.reopenTask(k, nr2.id); assert.ok(!k.portions.some(p => p.s === 67), 'undo removes it');
+  assert.ok(L.report(k, T).includes('🟡 ماضي قريب') && L.report(k, T).includes('🟢 حفظ'));
 });
 
 t('🌴 Friday is a rest day: no plan, streak not broken', () => {

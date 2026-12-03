@@ -82,19 +82,29 @@ let failed = 0; const ok = (c, m) => { if (!c) { failed++; console.log('❌', m)
 
   // 🕌 a dar session: write the next task, then ✅ it
   await p.evaluate(() => App.sessionForm());
-  await p.click('.picked'); await p.fill('#pfSearch', 'القلم'); await p.locator('#pfS button').first().click();
-  await p.fill('#pfA', '1'); await p.fill('#pfB', '8'); await p.fill('#tNote', 'مع التجويد'); await p.fill('#sNote', 'شاطر ما شاء الله');
+  ok(await p.locator('#sheet .nblock').count() === 3, 'next time: حفظ جديد + ماضي قريب + ماضي بعيد');
+  await p.locator('#sheet .picked').first().click(); await p.fill('#nwSearch', 'القلم'); await p.locator('#nwS button').first().click();
+  await p.fill('#nwA', '1'); await p.fill('#nwB', '8'); await p.fill('#nwNote', 'مع التجويد'); await p.fill('#sNote', 'شاطر ما شاء الله');
+  await p.locator('#sheet .picked').nth(2).click(); await p.fill('#frSearch', 'الإخلاص'); await p.locator('#frS button').first().click();
   await p.click('#sheet >> text=💾 حفظ الحصة');
   k = (await st()).kids[0];
-  ok(k.sessions.length === 1 && k.tasks.length === 1 && k.tasks[0].s === 68 && k.tasks[0].b === 8 && k.tasks[0].status === 'todo', 'session saved with the next task (القلم 1–8)');
+  const nw = k.tasks.find(t => t.type === 'new'), fr = k.tasks.find(t => t.type === 'far');
+  ok(k.sessions.length === 1 && k.tasks.length === 3 && nw.s === 68 && nw.b === 8 && nw.status === 'todo', 'session saved: new task القلم 1–8 + near + far');
+  ok(fr && fr.s === 112 && fr.a === 1 && fr.b === 4, 'far review = الإخلاص كاملة');
   await p.evaluate(() => App.tab('today'));
   ok(await p.locator('.task').count() === 1 && (await p.textContent('.task')).includes('القلم'), '🎯 task card on today');
+  ok((await p.textContent('#todayBody')).includes('مطلوب للدار') && (await p.textContent('#todayBody')).includes('مراجعة البيت'), '🕌 dar list and 🏠 home review are separate');
+  const homeHas112 = await p.evaluate(() => { const secs = [...document.querySelectorAll('#todayBody .sec')]; const h = secs.findIndex(x => x.textContent.includes('مراجعة البيت'));
+    let el = secs[h].nextElementSibling, txt = ''; while (el) { txt += el.textContent; el = el.nextElementSibling; } return txt.includes('الإخلاص'); });
+  ok(!homeHas112, 'what the sheikh asked (الإخلاص) is not in home review');
   await p.click('.treps .plus'); await p.click('.treps .plus');
   ok((await st()).kids[0].tasks[0].reps === 2, '🔁 counter +1');
   await p.click('.task >> text=✅ خلص حفظه'); await p.click('.rates .r3');
   k = (await st()).kids[0];
   ok(k.tasks[0].status === 'done' && k.portions.some(x => x.s === 68 && x.a === 1 && x.b === 8 && x.src === 'dar'), '✅ done → it is memorized');
-  ok(await p.locator('.task').count() === 0 && (await p.locator('#todayBody .item').first().textContent()).includes('القلم'), 'it is now الجديد at the top');
+  ok(await p.locator('.task').count() === 0 && (await p.textContent('#todayBody')).includes('القلم'), 'it is now الجديد in home review');
+  await p.locator('#todayBody .item', { hasText: 'الإخلاص' }).first().click(); await p.click('#pop >> text=✅ راجعه وسمّعه'); await p.click('.rates .r3');
+  ok((await st()).kids[0].tasks.find(t => t.type === 'far').status === 'done', '✅ far review from the sheikh ticked');
   await p.evaluate(() => App.tab('hifz'));
   ok((await p.textContent('#hifzBody')).includes('سجل الحصص') && await p.locator('#hifzBody .por').count() >= 40, 'sessions log in المحفوظ');
 

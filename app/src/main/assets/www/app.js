@@ -125,13 +125,15 @@
     const sec = (kind, list, extra) => list.length ? `<div class="sec" style="color:${L.KINDS[kind].c}">${L.KINDS[kind].icon} ${L.KINDS[kind].name}<span>${fmtMin(list.reduce((x, y) => x + y.min, 0))}${extra || ''}</span><i></i></div>` + list.map(itemRow).join('') : '';
     $('todayBody').innerHTML = `
       <div class="dayhead"><span>📅 ${L.DAYS[dn.getDay()]} ${dn.getDate()}/${dn.getMonth() + 1}</span>${p.lesson ? '<span class="badge">🕌 يوم الدار</span>' : ''}</div>
-      <div class="timer"${p.off ? ' style="filter:saturate(.5)"' : ''}><div class="sub">⏱️ مراجعة النهارده${p.off ? ' (اختياري)' : ''}</div><div class="t" id="tClock">${clock(m * 60)}</div>
+      <div class="timer"${p.off ? ' style="filter:saturate(.5)"' : ''}><div class="sub">⏱️ مراجعة البيت النهارده${p.off ? ' (اختياري)' : ''}</div><div class="t" id="tClock">${clock(m * 60)}</div>
         <div class="sub">الهدف ${fmtMin(k.target)} • خلّصتوا ${doneN} من ${p.items.length}</div>
         <div class="bar"><i id="tBar" style="width:${Math.min(100, m / k.target * 100)}%"></i></div>
         <div class="btns"><button onclick="App.${run ? 'pauseTimer()' : 'startTimer()'}">${run ? '⏸️ وقفة' : (m > 0 ? '▶️ كمّل' : '▶️ ابدأ المراجعة')}</button><button class="alt" onclick="App.addManual()">✍️ سجّل وقت</button></div></div>
-      ${offCard}${taskCards()}${lessonCard}
+      ${offCard}${lessonCard}
       ${p.items.length || p.off ? '' : `<div class="card empty">لسه مفيش محفوظ مسجّل 🌱<br><br><button class="btn" onclick="App.oldForm()">📚 أضف المحفوظ القديم</button><br><button class="btn ghost" onclick="App.portionForm()">➕ أضف من آية لآية</button></div>`}
-      ${sec('task', by.task, ' • حفظ')}${sec('new', by.new, ' • ×2')}${sec('near', by.near, p.nearTurns > 1 ? ` • على ${p.nearTurns} أيام` : '')}${sec('far', by.far, p.farCycle ? ` • دورة كاملة كل ${p.farCycle} يوم` : '')}${sec('prep', by.prep)}
+      ${darBlock()}
+      <div class="sec" style="color:var(--g);margin-top:22px">🏠 مراجعة البيت<span>خطتك انت، غير مطلوب الشيخ</span><i></i></div>
+      ${sec('new', by.new, ' • ×2')}${sec('near', by.near, p.nearTurns > 1 ? ` • على ${p.nearTurns} أيام` : '')}${sec('far', by.far, p.farCycle ? ` • دورة كاملة كل ${p.farCycle} يوم` : '')}${sec('prep', by.prep)}
       ${p.items.length ? `<p class="muted" style="text-align:center;font-weight:700;font-size:13px">⏱️ الأوقات تقريبية: ${k.minPage} دقايق للصفحة (تتغير من الإعدادات)</p>` : ''}`;
     if (run) tick();
   }
@@ -140,6 +142,8 @@
     if (x.kind === 'task') { const t = k.tasks.find(v => v.id === x.tid) || {};
       return `<button class="item" style="--k:${L.KINDS.task.c}" onclick="App.taskPop('${x.tid}')"><span class="ck">🎯</span>
       <span><b class="amiri">${sur.name}</b><small>${full ? 'كاملة' : 'من آية ' + x.a + ' إلى ' + x.b} • 🔁 قراها ${t.reps || 0} مرة</small></span><span class="m">${fmtMin(x.min)}</span></button>`; }
+    if (x.tag === ':sheikh') return `<button class="item${x.sdone ? ' done' : ''}" style="--k:${L.KINDS[x.kind].c}" onclick="App.taskPop('${x.tid}')"><span class="ck">${x.sdone ? '✅' : '📌'}</span>
+      <span><b class="amiri">${sur.name}</b><small>${full ? 'كاملة' : 'من آية ' + x.a + ' إلى ' + x.b} • <span class="sk">📌 مطلوب من الشيخ</span></small></span><span class="m">${fmtMin(x.min)}</span></button>`;
     if (x.s2) return `<button class="item${r ? ' done' : ''}" style="--k:${L.KINDS[x.kind].c}" onclick="App.itemTap('${x.key}')"><span class="ck">${r ? ['', '⚠️', '👍', '⭐'][r] : ''}</span>
       <span><b class="amiri">${sur.name} ← ${Q.surah(x.s2).name}</b><small>${x.parts.length} سور: ${x.parts.map(v => Q.surah(v.s).name).join('، ')}</small></span><span class="m">${fmtMin(x.min)}</span></button>`;
     const tag = x.tag === ':weak' ? '<span class="weak"> • ⚠️ محتاج تثبيت</span>' : x.round ? ` • 🔁 جولة ${x.round}` : x.kind === 'prep' ? ' • استماع + قراية' : '';
@@ -167,8 +171,17 @@
   // ---------- 🎯 المطلوب حفظه ----------
   const dayName = d => { const x = new Date(d + 'T12:00:00'); return L.DAYS[x.getDay()] + ' ' + x.getDate() + '/' + (x.getMonth() + 1); };
   const rangeTxt = t => (t.a === 1 && t.b === Q.AYAHS[t.s - 1] ? 'السورة كاملة' : 'من آية ' + t.a + ' إلى ' + t.b);
+  /** 🕌 the sheikh's list for the next session: memorizing card(s) + near/far to recite at the دار. Separate from 🏠 home review. */
+  function darBlock() {
+    const k = K(), d = today(), rows = (k.tasks || []).filter(t => L.ttype(t) !== 'new' && (t.status === 'todo' || t.done === d));
+    const cards = taskCards(); if (!cards && !rows.length) return '';
+    const row = t => { const ty = L.TTYPES[L.ttype(t)], ok = t.status === 'done';
+      return `<button class="item${ok ? ' done' : ''}" style="--k:${ty.c}" onclick="App.taskPop('${t.id}')"><span class="ck">${ok ? '✅' : ty.icon}</span>
+        <span><b class="amiri">${Q.surah(t.s).name}</b><small>${rangeTxt(t)} • ${ty.name}${t.note ? ' • 💬 ' + esc(t.note) : ''}</small></span><span class="m">${ok ? (t.grade ? L.GRADES[t.grade] : '') : 'للحصة ' + dayName(t.due).split(' ')[0]}</span></button>`; };
+    return `<div class="sec" style="color:var(--gold)">🕌 مطلوب للدار (من الشيخ)<span>للحصة الجاية</span><i></i></div>${cards}${rows.map(row).join('')}`;
+  }
   function taskCards() {
-    const k = K(), list = L.pendingTasks(k); if (!list.length) return '';
+    const k = K(), list = L.pendingTasks(k, 'new'); if (!list.length) return '';
     return list.map(t => `<div class="task"><div class="tt"><i>🎯</i><span><small>المطلوب حفظه للحصة ${t.due ? 'يوم ' + dayName(t.due) : 'الجاية'}</small>
         <b class="amiri">${Q.surah(t.s).name}</b><small>${rangeTxt(t)}</small></span></div>
       ${t.note ? `<div class="tnote">💬 ${esc(t.note)}</div>` : ''}
@@ -177,84 +190,99 @@
   }
   function rep(id, d) { const t = K().tasks.find(x => x.id === id); if (!t) return; t.reps = Math.max(0, (t.reps || 0) + d); save(); renderToday(); if (d > 0 && t.reps % 10 === 0) toast(`🌟 ${t.reps} مرة! ما شاء الله`); }
   function doneTask(id) {
-    const t = K().tasks.find(x => x.id === id);
-    pop(`<div class="big">🎉</div><h3>خلص حفظ ${Q.surah(t.s).name}؟</h3><p class="muted" style="font-weight:700;margin:0">${rangeTxt(t)}</p>
-      <p style="font-weight:800;margin:14px 0 0">الحفظ كان إزاي؟</p>
-      <div class="rates"><button class="r3" onclick="App.finishTask('${id}',4)">⭐ ممتاز</button><button class="r2" onclick="App.finishTask('${id}',3)">👍 جيد جداً</button><button class="r1" style="background:var(--card);color:var(--ink)" onclick="App.finishTask('${id}',2)">🙂 جيد</button></div>
+    const t = K().tasks.find(x => x.id === id), rv = L.ttype(t) !== 'new';
+    pop(`<div class="big">${rv ? '📌' : '🎉'}</div><h3>${rv ? 'راجع' : 'خلص حفظ'} ${Q.surah(t.s).name}؟</h3><p class="muted" style="font-weight:700;margin:0">${rangeTxt(t)} • ${L.TTYPES[L.ttype(t)].icon} ${L.TTYPES[L.ttype(t)].name}</p>
+      <p style="font-weight:800;margin:14px 0 0">${rv ? 'التسميع' : 'الحفظ'} كان إزاي؟</p>
+      <div class="rates"><button class="r3" onclick="App.finishTask('${id}',4)">⭐ ممتاز</button><button class="r2" onclick="App.finishTask('${id}',3)">👍 جيد جداً</button><button class="r1" style="background:var(--card);color:var(--ink)" onclick="App.finishTask('${id}',2)">🙂 جيد</button>${rv ? `<button class="r1" onclick="App.finishTask('${id}',1)">⚠️ محتاج إعادة</button>` : ''}</div>
       <button class="btn ghost" onclick="App.unpop()">لسه</button>`);
   }
   function finishTask(id, g) {
     const k = K(), t = k.tasks.find(x => x.id === id); L.completeTask(k, id, today(), g); save(); unpop(); render(); tone();
-    toast(`✅ ${Q.surah(t.s).name} ${t.a}–${t.b} بقت محفوظة 🟢`);
+    toast(L.ttype(t) === 'new' ? `✅ ${Q.surah(t.s).name} ${t.a}–${t.b} بقت محفوظة 🟢` : g === 1 ? '⚠️ هترجعلكم في المراجعة للتثبيت' : `✅ اتراجعت ${Q.surah(t.s).name} ${t.a}–${t.b}`);
   }
   function taskPop(id) {
     const k = K(), t = k.tasks.find(x => x.id === id); if (!t) return;
-    const done = t.status === 'done';
-    pop(`<div class="big">${done ? '✅' : '🎯'}</div><h3 class="amiri" style="font-size:28px">${Q.surah(t.s).name}</h3><p class="muted" style="font-weight:700;margin:0">${rangeTxt(t)}</p>
-      <div class="tip">📅 اتطلب يوم ${dayName(t.given)}${t.due && !done ? ' • للحصة يوم ' + dayName(t.due) : ''}${done ? '<br>✅ اتحفظ يوم ' + dayName(t.done) + (t.grade ? ' • ' + L.GRADES[t.grade] : '') : ''}<br>🔁 قراها ${t.reps || 0} مرة${t.note ? '<br>💬 ' + esc(t.note) : ''}</div>
-      ${done ? `<button class="btn ghost" onclick="App.undoTask('${id}')">↩️ لسه مخلصش (رجّعه مطلوب)</button>`
-        : `<button class="btn" onclick="App.doneTask('${id}')">✅ خلص حفظه</button><div class="row2" style="margin-top:10px"><button class="btn ghost" onclick="App.unpop();App.taskForm('${id}')">✏️ تعديل</button><button class="btn ghost" style="color:var(--red)" onclick="App.delTask('${id}')">🗑️ مسح</button></div>`}
+    const done = t.status === 'done', ty = L.ttype(t), rv = ty !== 'new';
+    pop(`<div class="big">${done ? '✅' : L.TTYPES[ty].icon}</div><p style="margin:0"><span class="tk" style="background:${L.TTYPES[ty].c}">${L.TTYPES[ty].icon} ${L.TTYPES[ty].name}</span></p><h3 class="amiri" style="font-size:28px">${Q.surah(t.s).name}</h3><p class="muted" style="font-weight:700;margin:0">${rangeTxt(t)}</p>
+      <div class="tip">📅 اتطلب يوم ${dayName(t.given)}${t.due && !done ? ' • للحصة يوم ' + dayName(t.due) : ''}${done ? '<br>✅ ' + (rv ? 'اتراجع' : 'اتحفظ') + ' يوم ' + dayName(t.done) + (t.grade ? ' • ' + L.GRADES[t.grade] : '') : ''}${rv ? '' : '<br>🔁 قراها ' + (t.reps || 0) + ' مرة'}${t.note ? '<br>💬 ' + esc(t.note) : ''}</div>
+      ${done ? `<button class="btn ghost" onclick="App.undoTask('${id}')">↩️ ${rv ? 'لسه متراجعش' : 'لسه مخلصش'} (رجّعه مطلوب)</button>`
+        : `<button class="btn" onclick="App.doneTask('${id}')">✅ ${rv ? 'راجعه وسمّعه' : 'خلص حفظه'}</button><div class="row2" style="margin-top:10px"><button class="btn ghost" onclick="App.unpop();App.taskForm('${id}')">✏️ تعديل</button><button class="btn ghost" style="color:var(--red)" onclick="App.delTask('${id}')">🗑️ مسح</button></div>`}
       <button class="ayah-link" style="margin-top:12px" onclick="App.readQ(${t.s},${t.a},${t.b})">📖 افتح الآيات</button>
       <button class="btn ghost" style="margin-top:12px" onclick="App.unpop()">رجوع</button>`);
   }
   function undoTask(id) { L.reopenTask(K(), id); save(); unpop(); render(); toast('↩️ رجع مطلوب'); }
-  function delTask(id) { const k = K(); k.tasks = k.tasks.filter(t => t.id !== id); k.sessions.forEach(x => { if (x.next === id) x.next = ''; }); save(); unpop(); render(); toast('🗑️ اتمسح'); }
+  function delTask(id) { const k = K(); k.tasks = k.tasks.filter(t => t.id !== id); k.sessions.forEach(x => { if (x.next === id) x.next = ''; if (x.nexts) x.nexts = x.nexts.filter(v => v !== id); }); save(); unpop(); render(); toast('🗑️ اتمسح'); }
   /** ➕ / ✏️ one task by itself */
-  function taskForm(id) {
-    const k = K(), t = id ? k.tasks.find(x => x.id === id) : null, nx = L.nextLesson(k, today());
-    pf = t ? { s: t.s, a: t.a, b: t.b, id: t.id } : { s: nx ? nx.s : 114, a: nx ? nx.a : 1, b: nx ? nx.b : 6, id: '' };
-    sheet(t ? '✏️ تعديل المطلوب' : '🎯 مطلوب حفظ جديد', pickerHtml() + `
+  function taskForm(id, type) {
+    const k = K(), t = id ? k.tasks.find(x => x.id === id) : null, ty = t ? L.ttype(t) : (type || 'new'), sg = suggest(k)[{ new: 'nw', near: 'nr', far: 'fr' }[ty]];
+    pf = t ? { s: t.s, a: t.a, b: t.b, id: t.id, type: ty } : Object.assign({ s: 114, a: 1, b: 6 }, sg || {}, { id: '', type: ty });
+    sheet(t ? '✏️ تعديل المطلوب' : '📝 مطلوب للحصة الجاية', `<div class="field"><label>النوع</label><div class="chips" id="tType">${['new', 'near', 'far'].map(v => `<button data-v="${v}" class="${v === ty ? 'on' : ''}" onclick="App.tType('${v}')">${L.TTYPES[v].icon} ${L.TTYPES[v].name}</button>`).join('')}</div></div>` + pickerHtml() + `
       <div class="field"><label>💬 ملاحظة (اختياري)</label><input id="tNote" value="${esc(t ? t.note : '')}" placeholder="مثلاً: ركّز على أحكام المد"></div>
       <div class="field"><label>📅 مطلوب للحصة يوم</label><input id="tDue" type="date" value="${t ? t.due : L.nextDarDay(k, today())}"></div>
       <button class="btn" onclick="App.saveTask()">💾 حفظ</button>`);
     pfDraw();
   }
+  function tType(v) { pf.type = v; $('tType').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); }
   function saveTask() {
     pfIn(); const k = K(); if (!L.validRange(pf.s, pf.a, pf.b)) return toast(`⚠️ الآيات لازم تكون من 1 لـ ${Q.AYAHS[pf.s - 1]}`);
-    if (pf.id) Object.assign(k.tasks.find(x => x.id === pf.id), { s: pf.s, a: pf.a, b: pf.b, note: val('tNote').trim(), due: val('tDue') });
-    else L.addTask(k, pf.s, pf.a, pf.b, { note: val('tNote').trim(), due: val('tDue') || undefined });
+    if (pf.id) Object.assign(k.tasks.find(x => x.id === pf.id), { s: pf.s, a: pf.a, b: pf.b, type: pf.type, note: val('tNote').trim(), due: val('tDue') });
+    else L.addTask(k, pf.s, pf.a, pf.b, { type: pf.type, note: val('tNote').trim(), due: val('tDue') || undefined });
     save(); close(); render(); toast('🎯 اتسجّل المطلوب');
   }
 
   // ---------- 🕌 a day at the دار ----------
   let ses = {};
+  const TT = () => L.TTYPES;
+  /** a sensible default for each part of the next assignment */
+  function suggest(k) {
+    const g = L.groups(k, today()), nx = L.nextLesson(k, today()), u = p => L.units(p, 2)[0];
+    const nearP = g.near[0] || g.new[0];
+    const farDone = (k.tasks || []).filter(t => L.ttype(t) === 'far').length, farP = g.far.length ? g.far[farDone % g.far.length] : null;
+    return { nw: nx ? { s: nx.s, a: nx.a, b: nx.b } : null, nr: nearP ? u(nearP) : null, fr: farP ? u(farP) : null };
+  }
   function sessionForm() {
-    const k = K(), open = L.pendingTasks(k), nx = L.nextLesson(k, today());
-    ses = { rec: Object.fromEntries(open.map(t => [t.id, { ok: true, grade: 4 }])), next: true };
-    pf = { s: nx ? nx.s : 114, a: nx ? nx.a : 1, b: nx ? nx.b : 6, id: '' };
+    const k = K(), open = L.pendingTasks(k), sg = suggest(k);
+    ses = { rec: Object.fromEntries(open.map(t => [t.id, { ok: true, grade: 4 }])), on: { nw: !!sg.nw, nr: !!sg.nr, fr: !!sg.fr } };
+    for (const x of ['nw', 'nr', 'fr']) P[x] = Object.assign({ s: 114, a: 1, b: 6 }, sg[x] || {});
+    const block = (x, ty, title) => `<div class="nblock" style="--k:${TT()[ty].c}"><div class="nhead"><b>${TT()[ty].icon} ${title}</b>
+        <label class="switch"><input type="checkbox" id="on${x}" ${ses.on[x] ? 'checked' : ''} onchange="App.sesOn('${x}',this.checked)"><span></span></label></div>
+        <div id="nb${x}" ${ses.on[x] ? '' : 'hidden'}>${pickerHtml(x)}<div class="field" style="margin:0"><input id="${x}Note" placeholder="💬 ملاحظة (اختياري)"></div></div></div>`;
     sheet('🕌 حصة الدار', `
       <div class="field"><label>📅 يوم الحصة</label><input id="sDate" type="date" value="${today()}"></div>
       <div class="ssec">🎤 سمّع إيه النهارده؟</div>
-      ${open.length ? open.map(t => `<div class="srow" id="sr${t.id}"><div><b class="amiri">${Q.surah(t.s).name}</b><small>${rangeTxt(t)}</small></div>
-          <div class="chips">${[[4, '⭐ ممتاز'], [3, 'جيد جداً'], [2, 'جيد'], [0, '⏳ لسه']].map(([g, n]) => `<button data-g="${g}" class="${g === 4 ? 'on' : ''}" onclick="App.sesRec('${t.id}',${g})">${n}</button>`).join('')}</div></div>`).join('')
-        : `<p class="muted" style="font-weight:700;margin:0 4px 10px">مفيش مطلوب قديم مسجّل. لو سمّع حاجة جديدة، سجّلها من «📖 المحفوظ ← ➕».</p>`}
+      ${open.length ? open.map(t => { const ty = L.ttype(t); return `<div class="srow" id="sr${t.id}" style="border-inline-start:6px solid ${TT()[ty].c}"><div><span class="tk" style="background:${TT()[ty].c}">${TT()[ty].icon} ${TT()[ty].name}</span><b class="amiri">${Q.surah(t.s).name}</b><small>${rangeTxt(t)}</small></div>
+          <div class="chips">${[[4, '⭐ ممتاز'], [3, 'جيد جداً'], [2, 'جيد'], ...(ty === 'new' ? [] : [[1, '⚠️ محتاج إعادة']]), [0, '⏳ لسه']].map(([g, n]) => `<button data-g="${g}" class="${g === 4 ? 'on' : ''}" onclick="App.sesRec('${t.id}',${g})">${n}</button>`).join('')}</div></div>`; }).join('')
+        : `<p class="muted" style="font-weight:700;margin:0 4px 10px">مفيش مطلوب قديم مسجّل.</p>`}
       <div class="ssec">📝 المطلوب للحصة الجاية</div>
-      <div class="chips" style="margin-bottom:10px" id="sNextT"><button class="on" data-v="1" onclick="App.sesNext(true)">🎯 فيه حفظ جديد</button><button data-v="0" onclick="App.sesNext(false)">🔁 مراجعة بس</button></div>
-      <div id="sNext">${pickerHtml()}<div class="field"><label>💬 ملاحظة على المطلوب (اختياري)</label><input id="tNote" placeholder="مثلاً: 5 آيات مع التجويد"></div></div>
+      ${block('nw', 'new', 'حفظ جديد')}${block('nr', 'near', 'ماضي قريب')}${block('fr', 'far', 'ماضي بعيد')}
       <div class="ssec">💬 ملاحظة الشيخ</div>
       <div class="field"><textarea id="sNote" rows="2" placeholder="اكتب أي ملاحظة من الشيخ أو المحفّظة"></textarea></div>
       <button class="btn" onclick="App.saveSession()">💾 حفظ الحصة</button>`);
-    pfDraw();
+    ['nw', 'nr', 'fr'].forEach(pfDraw);
   }
   function sesRec(id, g) {
     ses.rec[id] = { ok: g > 0, grade: g };
     $('sr' + id).querySelectorAll('button').forEach(b => b.classList.toggle('on', Number(b.dataset.g) === g));
   }
-  function sesNext(on) { ses.next = on; $('sNext').hidden = !on; $('sNextT').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (on ? '1' : '0'))); }
+  function sesOn(x, on) { ses.on[x] = on; $('nb' + x).hidden = !on; }
   function saveSession() {
-    const k = K(), day = val('sDate') || today();
-    if (ses.next) { pfIn(); if (!L.validRange(pf.s, pf.a, pf.b)) return toast(`⚠️ الآيات لازم تكون من 1 لـ ${Q.AYAHS[pf.s - 1]}`); }
+    const k = K(), day = val('sDate') || today(), nexts = [];
+    for (const [x, ty] of [['nw', 'new'], ['nr', 'near'], ['fr', 'far']]) {
+      if (!ses.on[x]) continue; pfIn(x); const st = P[x];
+      if (!L.validRange(st.s, st.a, st.b)) return toast(`⚠️ ${TT()[ty].name}: الآيات لازم تكون من 1 لـ ${Q.AYAHS[st.s - 1]}`);
+      nexts.push({ type: ty, s: st.s, a: st.a, b: st.b, note: (val(x + 'Note') || '').trim() });
+    }
     const recited = Object.entries(ses.rec).map(([id, r]) => ({ id, ok: r.ok, grade: r.grade }));
-    const ss = L.addSession(k, { date: day, recited, note: (val('sNote') || '').trim(), next: ses.next ? { s: pf.s, a: pf.a, b: pf.b, note: (val('tNote') || '').trim() } : null });
+    const ss = L.addSession(k, { date: day, recited, note: (val('sNote') || '').trim(), nexts });
     save(); close(); render(); if (ss.done.length) tone();
-    toast(`✅ اتسجّلت الحصة${ss.done.length ? ' • ' + ss.done.length + ' اتحفظ' : ''}${ss.next ? ' • 🎯 المطلوب اتسجّل' : ''}`);
+    toast(`✅ اتسجّلت الحصة${ss.done.length ? ' • 🎤 ' + ss.done.length + ' اتسمّع' : ''}${ss.nexts.length ? ' • 📝 ' + ss.nexts.length + ' مطلوب' : ''}`);
   }
   function sessionPop(id) {
     const k = K(), x = k.sessions.find(v => v.id === id); if (!x) return;
     const tk = tid => k.tasks.find(t => t.id === tid), nm = t => t ? Q.surah(t.s).name + ' ' + t.a + '–' + t.b : '';
     pop(`<div class="big">🕌</div><h3>حصة ${dayName(x.date)}</h3><div class="tip">
       🎤 سمّع: ${x.done.map(tid => { const t = tk(tid); return t ? nm(t) + (t.grade ? ' (' + L.GRADES[t.grade] + ')' : '') : ''; }).filter(Boolean).join('، ') || '—'}<br>
-      🎯 المطلوب بعدها: ${nm(tk(x.next)) || 'مراجعة بس'}${x.note ? '<br>💬 ' + esc(x.note) : ''}</div>
+      📝 المطلوب بعدها: ${(x.nexts || (x.next ? [x.next] : [])).map(tid => { const t = tk(tid); return t ? L.TTYPES[L.ttype(t)].icon + ' ' + nm(t) : ''; }).filter(Boolean).join('، ') || '—'}${x.note ? '<br>💬 ' + esc(x.note) : ''}</div>
       <div class="row2"><button class="btn ghost" style="color:var(--red)" onclick="App.delSession('${id}')">🗑️ مسح السجل</button><button class="btn ghost" onclick="App.unpop()">رجوع</button></div>`);
   }
   function delSession(id) { const k = K(); k.sessions = k.sessions.filter(v => v.id !== id); save(); unpop(); render(); toast('🗑️ اتمسح السجل (المحفوظ زي ما هو)'); }
@@ -275,36 +303,46 @@
       ${p ? `<button class="btn ghost" style="margin-top:10px;color:var(--red)" onclick="App.delPortion('${p.id}')">🗑️ مسح</button>` : ''}`);
     pfDraw();
   }
-  function pickerHtml() {
-    return `<div class="field"><label>السورة</label><div class="picked" onclick="App.toggleList()"><b id="pfName"></b><small class="muted" id="pfInfo"></small><span>▾</span></div>
-        <div id="pfList" hidden><input id="pfSearch" placeholder="🔍 دوّر باسم السورة أو رقمها" oninput="App.filterS(this.value)" style="margin-top:8px"><div class="slist" id="pfS"></div></div></div>
+  /** a surah + ayah-range picker. x = id prefix, so a screen can hold several (default 'pf') */
+  const P = {};
+  const PS = x => (!x || x === 'pf' ? pf : P[x]);
+  function pickerHtml(x) {
+    x = x || 'pf'; const q = `'${x}'`;
+    return `<div class="field"><label>السورة</label><div class="picked" onclick="App.toggleList(${q})"><b id="${x}Name"></b><small class="muted" id="${x}Info"></small><span>▾</span></div>
+        <div id="${x}List" hidden><input id="${x}Search" placeholder="🔍 دوّر باسم السورة أو رقمها" oninput="App.filterS(this.value,${q})" style="margin-top:8px"><div class="slist" id="${x}S"></div></div></div>
       <div class="field"><label>الآيات</label><div class="range">
-        <div class="stepper"><button onclick="App.step('a',-1)">−</button><input id="pfA" type="number" inputmode="numeric" oninput="App.pfIn()"><button onclick="App.step('a',1)">+</button></div>
+        <div class="stepper"><button onclick="App.step('a',-1,${q})">−</button><input id="${x}A" type="number" inputmode="numeric" oninput="App.pfIn(${q})"><button onclick="App.step('a',1,${q})">+</button></div>
         <span style="font-weight:800">إلى</span>
-        <div class="stepper"><button onclick="App.step('b',-1)">−</button><input id="pfB" type="number" inputmode="numeric" oninput="App.pfIn()"><button onclick="App.step('b',1)">+</button></div></div>
-        <div class="chips" style="margin-top:8px"><button onclick="App.wholeS()">📗 السورة كاملة</button><button onclick="App.openPf()">📖 افتح الآيات</button></div></div>`;
+        <div class="stepper"><button onclick="App.step('b',-1,${q})">−</button><input id="${x}B" type="number" inputmode="numeric" oninput="App.pfIn(${q})"><button onclick="App.step('b',1,${q})">+</button></div></div>
+        <div class="chips" style="margin-top:8px"><button onclick="App.wholeS(${q})">📗 السورة كاملة</button><button onclick="App.openPf(${q})">📖 افتح الآيات</button></div></div>`;
   }
-  function pfDraw() {
-    const sur = Q.surah(pf.s);
-    $('pfName').textContent = sur.name; $('pfInfo').textContent = `${sur.n} • ${sur.ayahs} آية`;
-    $('pfA').value = pf.a; $('pfB').value = pf.b; $('pfA').max = $('pfB').max = sur.ayahs;
-    if (!$('pfKind')) return;
+  function pfDraw(x) {
+    x = x || 'pf'; const st = PS(x); if (!$(x + 'Name')) return; const sur = Q.surah(st.s);
+    $(x + 'Name').textContent = sur.name; $(x + 'Info').textContent = `${sur.n} • ${sur.ayahs} آية`;
+    $(x + 'A').value = st.a; $(x + 'B').value = st.b; $(x + 'A').max = $(x + 'B').max = sur.ayahs;
+    if (x !== 'pf' || !$('pfKind')) return;
     $('pfKind').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === pf.kind));
     $('pfSrc').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === pf.src));
     $('pfHint').textContent = pf.kind === 'auto' ? `🤖 آخر درس من الدار = جديد • لحد ${K().nearDays} يوم = قريب • أقدم = بعيد` : 'النوع ده ثابت ومش هيتغير لوحده';
   }
-  function toggleList() { const l = $('pfList'); l.hidden = !l.hidden; if (!l.hidden) { filterS(''); $('pfSearch').value = ''; } }
-  function filterS(q) {
-    q = String(q || '').trim(); const m = L.memorized(K());
+  function toggleList(x) { x = x || 'pf'; const l = $(x + 'List'); l.hidden = !l.hidden; if (!l.hidden) { filterS('', x); $(x + 'Search').value = ''; } }
+  function filterS(q, x) {
+    x = x || 'pf'; const st = PS(x); q = String(q || '').trim(); const m = L.memorized(K());
     const list = Q.SURAHS.slice().reverse().filter(s => !q || s.name.includes(q.replace(/^سورة\s*/, '')) || String(s.n) === q);
-    $('pfS').innerHTML = list.map(s => { const got = m[s.n] ? m[s.n].size : 0;
-      return `<button class="${s.n === pf.s ? 'on' : ''}" onclick="App.pickS(${s.n})"><span style="display:flex;align-items:center"><span class="n">${s.n}</span><b>${s.name}</b></span><small>${s.ayahs} آية${got ? ' • ✅ ' + (got === s.ayahs ? 'محفوظة' : got) : ''}</small></button>`; }).join('');
+    $(x + 'S').innerHTML = list.map(s => { const got = m[s.n] ? m[s.n].size : 0;
+      return `<button class="${s.n === st.s ? 'on' : ''}" onclick="App.pickS(${s.n},'${x}')"><span style="display:flex;align-items:center"><span class="n">${s.n}</span><b>${s.name}</b></span><small>${s.ayahs} آية${got ? ' • ✅ ' + (got === s.ayahs ? 'محفوظة' : got) : ''}</small></button>`; }).join('');
   }
-  function pickS(n) { pf.s = n; const m = L.memorized(K())[n]; let a = 1; while (m && m.has(a) && a < Q.AYAHS[n - 1]) a++; pf.a = a; pf.b = Math.min(Q.AYAHS[n - 1], a + 4); $('pfList').hidden = true; pfDraw(); }
-  function pfIn() { pf.a = Number(val('pfA')) || 1; pf.b = Number(val('pfB')) || pf.a; }
-  function step(w, d) { const max = Q.AYAHS[pf.s - 1]; pfIn(); pf[w] = Math.min(max, Math.max(1, pf[w] + d)); if (pf.a > pf.b) { if (w === 'a') pf.b = pf.a; else pf.a = pf.b; } pfDraw(); }
-  function wholeS() { pf.a = 1; pf.b = Q.AYAHS[pf.s - 1]; pfDraw(); }
-  function openPf() { pfIn(); readQ(pf.s, pf.a, Math.max(pf.a, pf.b)); }
+  function pickS(n, x) {
+    x = x || 'pf'; const st = PS(x); st.s = n;
+    // memorizing: start at the first ayah not memorized yet • reviewing (near/far): the whole surah
+    if (x === 'nr' || x === 'fr') { st.a = 1; st.b = Q.AYAHS[n - 1]; }
+    else { const m = L.memorized(K())[n]; let a = 1; while (m && m.has(a) && a < Q.AYAHS[n - 1]) a++; st.a = a; st.b = Math.min(Q.AYAHS[n - 1], a + 4); }
+    $(x + 'List').hidden = true; pfDraw(x);
+  }
+  function pfIn(x) { x = x || 'pf'; const st = PS(x); st.a = Number(val(x + 'A')) || 1; st.b = Number(val(x + 'B')) || st.a; }
+  function step(w, d, x) { x = x || 'pf'; const st = PS(x), max = Q.AYAHS[st.s - 1]; pfIn(x); st[w] = Math.min(max, Math.max(1, st[w] + d)); if (st.a > st.b) { if (w === 'a') st.b = st.a; else st.a = st.b; } pfDraw(x); }
+  function wholeS(x) { x = x || 'pf'; const st = PS(x); st.a = 1; st.b = Q.AYAHS[st.s - 1]; pfDraw(x); }
+  function openPf(x) { x = x || 'pf'; const st = PS(x); pfIn(x); readQ(st.s, st.a, Math.max(st.a, st.b)); }
   /** 📖 opens quran.com INSIDE the app (a reader screen with a big ✕), so the kids never leave غرس */
   function readQ(s, a, b) { const u = quranUrl(s, a, b); try { (N.openQuran || N.openUrl)(u, Q.surah(s).name + ' ' + a + '–' + b); } catch (e) { window.open(u); } }
   function pfSet(k, v) { pf[k] = v; pfDraw(); }
@@ -347,13 +385,13 @@
     const block = kd => `<div class="sec" style="color:${L.KINDS[kd].c}">${L.KINDS[kd].icon} ${L.KINDS[kd].name}<span>${g[kd].length} • ${g[kd].reduce((x, p) => x + L.pagesP(p), 0).toFixed(1)} صفحة</span><i></i></div>
       <div class="card" style="padding:6px 12px">${g[kd].map(row).join('') || '<div class="empty" style="padding:10px">—</div>'}</div>`;
     const open = L.pendingTasks(k), ses = k.sessions.slice().reverse().slice(0, 30);
-    const tRow = t => `<button class="por" onclick="App.taskPop('${t.id}')"><span class="dot" style="background:${L.KINDS.task.c}"></span><span><b class="amiri">${Q.surah(t.s).name}</b><small>${rangeTxt(t)} • للحصة ${dayName(t.due)} • 🔁 ${t.reps || 0}</small></span><span class="k" style="background:${L.KINDS.task.c}">🎯 مطلوب</span></button>`;
+    const tRow = t => { const ty = L.TTYPES[L.ttype(t)]; return `<button class="por" onclick="App.taskPop('${t.id}')"><span class="dot" style="background:${ty.c}"></span><span><b class="amiri">${Q.surah(t.s).name}</b><small>${rangeTxt(t)} • للحصة ${dayName(t.due)}${L.ttype(t) === 'new' ? ' • 🔁 ' + (t.reps || 0) : ''}</small></span><span class="k" style="background:${ty.c}">${ty.icon} ${ty.name}</span></button>`; };
     const sRow = x => { const t = k.tasks.find(v => v.id === x.next);
       return `<button class="por" onclick="App.sessionPop('${x.id}')"><span class="dot" style="background:var(--gold)"></span><span><b>🕌 ${dayName(x.date)}</b><small>🎤 ${x.done.length} اتسمّع${t ? ' • 🎯 ' + Q.surah(t.s).name + ' ' + t.a + '–' + t.b : ''}${x.note ? ' • 💬 ' + esc(x.note.slice(0, 30)) : ''}</small></span></button>`; };
     $('hifzBody').innerHTML = `<button class="btn gold" style="margin-bottom:10px" onclick="App.sessionForm()">🕌 سجّل حصة دار</button>
-      <div class="row2" style="margin-bottom:12px"><button class="btn" onclick="App.taskForm()">🎯 مطلوب حفظ</button><button class="btn ghost" onclick="App.portionForm()">➕ محفوظ من آية لآية</button></div>
+      <div class="row2" style="margin-bottom:12px"><button class="btn" onclick="App.taskForm()">📝 مطلوب للحصة الجاية</button><button class="btn ghost" onclick="App.portionForm()">➕ محفوظ من آية لآية</button></div>
       <button class="btn ghost" style="margin-bottom:12px" onclick="App.oldForm()">📚 سور كاملة محفوظة قبل كده</button>
-      <div class="sec" style="color:${L.KINDS.task.c}">🎯 المطلوب حفظه<span>${open.length}</span><i></i></div>
+      <div class="sec" style="color:${L.KINDS.task.c}">📝 المطلوب للحصة الجاية<span>${open.length}</span><i></i></div>
       <div class="card" style="padding:6px 12px">${open.map(tRow).join('') || '<div class="empty" style="padding:10px">مفيش مطلوب دلوقتي</div>'}</div>
       <div class="legend"><span>🤖 تلقائي</span><span>📌 ثابت (انت اخترته)</span><span>🕌 من الدار</span><span>📚 قديم</span></div>
       ${block('new')}${block('near')}${block('far')}
@@ -449,7 +487,7 @@
   function onInstallMsg(m) { toast(m); if (/فشل|⚠️|🔐/.test(m)) unpop(); }
 
   window.App = {
-    taskPop, doneTask, finishTask, undoTask, delTask, taskForm, saveTask, rep, sessionForm, sesRec, sesNext, saveSession, sessionPop, delSession, toggleOff,
+    taskPop, doneTask, finishTask, undoTask, delTask, taskForm, saveTask, rep, sessionForm, sesRec, sesOn, saveSession, tType, sessionPop, delSession, toggleOff,
     readQ, home, tab, openKid, kidForm, saveKid, startTimer, pauseTimer, addManual, doManual, itemTap, doRate, portionForm, toggleList, filterS, pickS, pfIn, step,
     wholeS, openPf, pfSet, savePortion, delPortion, doDel, oldForm, pickOld, pickRange, saveOld, shareReport, toggleDay, kset, saveRemind, delKid, doDelKid,
     appSettings, setDark, pref, backup, restore, onImport, doImport, checkNow, onUpdate, showUpdate, doUpdate, onProgress, onInstallMsg, close, unpop, render,
