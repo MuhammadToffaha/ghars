@@ -97,6 +97,43 @@ t('⚠️ weak spots come back first, ✅ log + 🔥 streak', () => {
   assert.ok(L.report(k, T).includes('علي') && L.report(k, T).includes('الإنسان'));
 });
 
+t('🎯 المطلوب حفظه → ✅ → becomes 🟢 الجديد', () => {
+  const k = kid(); k.target = 60;
+  const t = L.addTask(k, 75, 1, 10, { date: T, note: 'بالتجويد' });
+  assert.strictEqual(t.due, '2026-12-03', 'due = next dar day (Thursday)');
+  let p = L.plan(k, T, 0); assert.strictEqual(p.items[0].kind, 'task'); assert.strictEqual(p.items[0].tid, t.id);
+  assert.ok(!p.items.some(x => x.kind === 'prep'), 'no "prepare next lesson" while a task is open');
+  assert.deepStrictEqual([L.nextLesson(k, T).s, L.nextLesson(k, T).a], [75, 11], 'next suggestion skips what is already given');
+  L.completeTask(k, t.id, '2026-12-03', 4);
+  assert.strictEqual(t.status, 'done'); assert.strictEqual(L.pendingTasks(k).length, 0);
+  assert.deepStrictEqual(L.groups(k, '2026-12-03').new.map(L.label), ['القيامة 1–10'], 'now it is الجديد');
+  assert.deepStrictEqual(L.groups(k, '2026-12-03').near.map(L.label).slice(0, 1), ['الإنسان 19–31'], 'the old new moves to قريب');
+  L.reopenTask(k, t.id); assert.strictEqual(t.status, 'todo'); assert.ok(!k.portions.some(p => p.s === 75), 'undo removes it');
+});
+
+t('🕌 a dar session: recite, grade, next task, note', () => {
+  const k = kid(); const t1 = L.addTask(k, 75, 1, 10, { date: '2026-11-30' }); const t2 = L.addTask(k, 75, 11, 19, { date: '2026-11-30' });
+  const ss = L.addSession(k, { date: T, recited: [{ id: t1.id, ok: true, grade: 4 }, { id: t2.id, ok: false }], next: { s: 75, a: 20, b: 30, note: 'خمس آيات' }, note: 'ما شاء الله' });
+  assert.deepStrictEqual(ss.done, [t1.id]); assert.strictEqual(t1.status, 'done'); assert.strictEqual(t1.grade, 4);
+  assert.strictEqual(t2.status, 'todo', 'not recited stays open');
+  const nt = k.tasks.find(x => x.id === ss.next); assert.deepStrictEqual([nt.s, nt.a, nt.b, nt.note], [75, 20, 30, 'خمس آيات']);
+  assert.strictEqual(L.pendingTasks(k).length, 2); assert.ok(L.plan(k, T, 0).lessonAdded, 'session counts as today\'s lesson');
+  assert.ok(L.report(k, T).includes('المطلوب للحصة الجاية') && L.report(k, T).includes('ما شاء الله'));
+  assert.throws(() => L.addTask(k, 75, 1, 41), 'Al-Qiyama has 40 ayat');
+});
+
+t('🌴 Friday is a rest day: no plan, streak not broken', () => {
+  const k = kid(); const FRI = '2026-12-04';
+  assert.ok(L.isOffDay(k, FRI) && !L.isOffDay(k, T));
+  const p = L.plan(k, FRI, 0); assert.ok(p.off); assert.strictEqual(p.items.length, 0);
+  L.addMinutes(k, '2026-12-03', 60); L.addMinutes(k, '2026-12-05', 60);
+  assert.strictEqual(L.streak(k, '2026-12-05'), 2, 'Thu + Sat count, Friday skipped');
+  assert.strictEqual(L.streak(k, FRI), 1, 'on Friday itself the streak still shows');
+  assert.ok(L.week(k, '2026-12-05').find(x => x.d === FRI).off);
+  k.off = []; assert.ok(!L.plan(k, FRI, 0).off, 'rest days are a setting');
+  assert.deepStrictEqual(L.newKid().off, [5]); assert.deepStrictEqual(L.migrate({ kids: [{ id: 'a', portions: [] }] }).kids[0].off, [5]);
+});
+
 t('🗓️ lesson days + migrate', () => {
   const k = L.newKid(); k.days = [3]; assert.ok(L.isLessonDay(k, T)); assert.ok(!L.isLessonDay(k, L.addDays(T, 1)));
   const s = L.migrate({ kids: [{ id: 'x', name: 'a', portions: [{ s: 1, a: 1, b: 9 }, { s: 1, a: 1, b: 7, date: T, kind: 'auto', src: 'dar' }] }] });

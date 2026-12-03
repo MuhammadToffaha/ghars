@@ -65,6 +65,9 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             val kids = JSONObject(File(ctx.filesDir, "data.json").readText()).getJSONArray("kids")
             for (i in 0 until kids.length()) {
                 val k = kids.getJSONObject(i)
+                // 🌴 rest day (Friday by default): no reminder. JS weekday: 0 = Sunday
+                val off = k.optJSONArray("off"); val wd = c.get(Calendar.DAY_OF_WEEK) - 1
+                if (off != null && (0 until off.length()).any { off.optInt(it) == wd }) continue
                 val min = k.optJSONObject("log")?.optJSONObject(today)?.optDouble("min", 0.0) ?: 0.0
                 if (min < k.optDouble("target", 60.0)) left.add(k.optString("name"))
             }

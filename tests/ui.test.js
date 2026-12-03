@@ -43,6 +43,10 @@ let failed = 0; const ok = (c, m) => { if (!c) { failed++; console.log('❌', m)
   ok((await st()).kids[0].portions.length === 38 && await p.evaluate(() => document.getElementById('sheetBg').classList.contains('show')), 'An-Nas 3–9 is refused (only 6 ayat)');
   await p.evaluate(() => App.close());
 
+  // 🌴 the test must not depend on the weekday: no rest days for now
+  await p.evaluate(() => { const s = JSON.parse(localStorage.ghars); s.kids.forEach(k => { k.off = []; }); localStorage.ghars = JSON.stringify(s); });
+  await p.reload(); await p.waitForTimeout(300); await p.locator('.kid').first().click();
+
   // 📋 today's plan
   await p.evaluate(() => App.tab('today'));
   const secs = await p.locator('#todayBody .sec').allTextContents();
@@ -70,9 +74,32 @@ let failed = 0; const ok = (c, m) => { if (!c) { failed++; console.log('❌', m)
   await p.locator('#hifzBody .por').first().click(); await p.click('#pfKind button[data-k="near"]'); await p.click('#sheet >> text=💾 حفظ');
   ok((await st()).kids[0].portions.some(x => x.kind === 'near'), 'kind fixed by hand (📌 قريب)');
 
+  // 🕌 a dar session: write the next task, then ✅ it
+  await p.evaluate(() => App.sessionForm());
+  await p.click('.picked'); await p.fill('#pfSearch', 'القلم'); await p.locator('#pfS button').first().click();
+  await p.fill('#pfA', '1'); await p.fill('#pfB', '8'); await p.fill('#tNote', 'مع التجويد'); await p.fill('#sNote', 'شاطر ما شاء الله');
+  await p.click('#sheet >> text=💾 حفظ الحصة');
+  k = (await st()).kids[0];
+  ok(k.sessions.length === 1 && k.tasks.length === 1 && k.tasks[0].s === 68 && k.tasks[0].b === 8 && k.tasks[0].status === 'todo', 'session saved with the next task (القلم 1–8)');
+  await p.evaluate(() => App.tab('today'));
+  ok(await p.locator('.task').count() === 1 && (await p.textContent('.task')).includes('القلم'), '🎯 task card on today');
+  await p.click('.treps .plus'); await p.click('.treps .plus');
+  ok((await st()).kids[0].tasks[0].reps === 2, '🔁 counter +1');
+  await p.click('.task >> text=✅ خلص حفظه'); await p.click('.rates .r3');
+  k = (await st()).kids[0];
+  ok(k.tasks[0].status === 'done' && k.portions.some(x => x.s === 68 && x.a === 1 && x.b === 8 && x.src === 'dar'), '✅ done → it is memorized');
+  ok(await p.locator('.task').count() === 0 && (await p.locator('#todayBody .item').first().textContent()).includes('القلم'), 'it is now الجديد at the top');
+  await p.evaluate(() => App.tab('hifz'));
+  ok((await p.textContent('#hifzBody')).includes('سجل الحصص') && await p.locator('#hifzBody .por').count() >= 40, 'sessions log in المحفوظ');
+
+  // 🌴 Friday
+  await p.evaluate(() => App.tab('kset')); await p.click('#ksetBody >> .card:has-text("أيام الإجازة") >> text=الجمعة');
+  ok(JSON.stringify((await st()).kids[0].off) === '[5]', 'rest day set to Friday');
+
   // 📊 stats + report
   await p.evaluate(() => App.tab('stats'));
   ok((await p.textContent('#statsBody')).includes('سورة كاملة') && await p.locator('.juz div').count() === 30, 'stats + 30 juz');
+  await p.evaluate(() => App.tab('kset'));
   ok(await p.evaluate(() => document.querySelectorAll('.juz div')[29].classList.contains('full')), 'juz 30 is full');
 
   // ⚙️ settings

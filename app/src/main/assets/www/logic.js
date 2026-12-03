@@ -10,11 +10,11 @@
   const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-  const KINDS = { prep: { name: 'تحضير الجديد', icon: '🎧', c: '#8e5cd9' }, new: { name: 'الجديد', icon: '🟢', c: '#22a55b' }, near: { name: 'الماضي القريب', icon: '🟡', c: '#e6a100' }, far: { name: 'الماضي البعيد', icon: '🔵', c: '#2f80ed' } };
+  const KINDS = { task: { name: 'المطلوب حفظه', icon: '🎯', c: '#e0681f' }, prep: { name: 'تحضير الجديد', icon: '🎧', c: '#8e5cd9' }, new: { name: 'الجديد', icon: '🟢', c: '#22a55b' }, near: { name: 'الماضي القريب', icon: '🟡', c: '#e6a100' }, far: { name: 'الماضي البعيد', icon: '🔵', c: '#2f80ed' } };
 
   function newKid(name, av) {
-    return { id: uid(), name: name || 'بطل القرآن', av: av || '🌱', days: [6, 1, 2, 4], target: 60, minPage: 5, nearDays: 30, remind: '17:00',
-      portions: [], log: {}, weak: {}, farNext: 0, farDay: null };
+    return { id: uid(), name: name || 'بطل القرآن', av: av || '🌱', days: [6, 1, 2, 4], off: [5], target: 60, minPage: 5, nearDays: 30, remind: '17:00',
+      portions: [], tasks: [], sessions: [], log: {}, weak: {}, farNext: 0, farDay: null };
   }
   function newState() { return { v: 1, current: '', kids: [] }; }
   function migrate(s) {
@@ -23,6 +23,8 @@
       const d = newKid(); for (const key in d) if (k[key] === undefined) k[key] = d[key];
       k.target = Math.max(15, Number(k.target) || 60); k.minPage = Math.max(1, Number(k.minPage) || 5); k.nearDays = Math.max(1, Number(k.nearDays) || 30);
       k.portions = k.portions.filter(p => validRange(p.s, p.a, p.b));
+      if (!Array.isArray(k.off)) k.off = [5];
+      k.tasks = (Array.isArray(k.tasks) ? k.tasks : []).filter(t => validRange(t.s, t.a, t.b)); if (!Array.isArray(k.sessions)) k.sessions = [];
     }
     return s;
   }
@@ -98,16 +100,21 @@
     return out.map(u => (u.parts ? Object.assign(u, { s2: u.parts[u.parts.length - 1].s, pids: u.parts.map(v => v.pid) }) : u));
   }
   const isLessonDay = (kid, date) => kid.days.includes(parse(date).getDay());
+  /** 🌴 rest day (Friday by default): no review plan, and it never breaks the 🔥 streak */
+  const isOffDay = (kid, date) => (kid.off || []).includes(parse(date).getDay());
 
   /** The plan for one day. Order: 🟢 new (×2, it must be solid) → ⚠️ weak spots → 🟡 near (all, or in turns if too long) → 🔵 far (rotation) →
       if time is left: 🔁 more rounds of new + near until the target minutes are reached. Pure: does not change the kid. */
   function plan(kid, date, farStart) {
     const day = date || dayStr(), g = groups(kid, day), items = [], B = kid.target;
     let used = 0;
+    if (isOffDay(kid, day)) return { date: day, items, total: 0, target: B, off: true, lesson: false, lessonAdded: false, nearTurns: 1, farTaken: 0, farUnits: 0, farCycle: 0 };
     const push = (kind, u, k, tag) => {
       const m = mins(kid, u, k), it = { key: kind + ':' + u.s + ':' + u.a + ':' + u.b + (u.s2 ? '-' + u.s2 : '') + (tag || ''), kind, s: u.s, a: u.a, b: u.b, pid: u.pid, min: m, tag: tag || '' };
       if (u.parts) Object.assign(it, { s2: u.s2, pids: u.pids, parts: u.parts }); items.push(it); used += m;
     };
+    // 🎯 what the sheikh gave for next time: memorize it first (reading it many times takes ~3× a review)
+    for (const t of pendingTasks(kid)) { const m = mins(kid, t, 3); items.push({ key: 'task:' + t.id, kind: 'task', s: t.s, a: t.a, b: t.b, tid: t.id, pid: '', min: m, tag: '' }); used += m; }
     // 🟢 new: recite it twice
     for (const p of g.new) for (const u of units(p, 2)) push('new', u, 2);
     // ⚠️ weak spots from earlier days
@@ -129,18 +136,19 @@
     const base = items.filter(x => x.kind === 'new' || x.kind === 'near');
     for (let r = 2; used < B && base.length && r <= 6; r++) for (const x of base) { if (used >= B) break; push(x.kind, x, 1, ':r' + r); items[items.length - 1].round = r; }
     // 🎧 still time left (little memorized): listen to + prepare the next lesson
-    if (used < B) {
+    if (used < B && !pendingTasks(kid).length) {
       const nx = nextLesson(kid, day);
       if (nx) { const m = Math.round(B - used); items.push({ key: 'prep:' + nx.s + ':' + nx.a + ':' + nx.b, kind: 'prep', s: nx.s, a: nx.a, b: nx.b, pid: '', min: m, tag: '' }); used += m; }
     }
     const farMin = farU.reduce((x, u) => x + mins(kid, u), 0), farDaily = items.filter(x => x.kind === 'far').reduce((x, y) => x + y.min, 0);
-    return { date: day, items, total: used, target: B, lesson: isLessonDay(kid, day), lessonAdded: g.new.some(p => p.date === day),
+    return { date: day, items, total: used, target: B, off: false, lesson: isLessonDay(kid, day), lessonAdded: g.new.some(p => p.date === day) || kid.sessions.some(x => x.date === day),
       nearTurns: turns, farTaken, farUnits: farU.length, farCycle: farDaily ? Math.ceil(farMin / farDaily) : 0 };
   }
   /** what probably comes next: the rest of the newest lesson's surah, else the surah before it (kids go from An-Nas backwards) */
   function nextLesson(kid, day) {
-    const dar = kid.portions.filter(p => p.src === 'dar').sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : y.b - x.b));
-    const m = memorized(kid), free = (s, a) => !(m[s] && m[s].has(a));
+    const open = pendingTasks(kid).map(t => ({ s: t.s, a: t.a, b: t.b, date: t.given }));
+    const dar = kid.portions.filter(p => p.src === 'dar').concat(open).sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : y.b - x.b));
+    const m = memorized(kid), free = (s, a) => !(m[s] && m[s].has(a)) && !open.some(t => t.s === s && a >= t.a && a <= t.b);
     let s = dar.length ? dar[0].s : 114, a = dar.length ? dar[0].b + 1 : 1;
     for (let guard = 0; guard < 120; guard++) {
       if (s < 1) return null;
@@ -150,6 +158,38 @@
     }
     return null;
   }
+  // ---------- 🎯 tasks (المطلوب للحصة الجاية) + 📒 sessions ----------
+  const pendingTasks = kid => (kid.tasks || []).filter(t => t.status === 'todo').sort((x, y) => (x.given < y.given ? -1 : 1));
+  function nextDarDay(kid, day) { for (let i = 1; i <= 7; i++) { const d = addDays(day, i); if (isLessonDay(kid, d)) return d; } return addDays(day, 1); }
+  function addTask(kid, s, a, b, opt) {
+    s = Number(s); a = Number(a); b = Number(b); if (!validRange(s, a, b)) throw new Error('range');
+    const o = opt || {}, given = o.date || dayStr();
+    const t = { id: uid(), s, a, b, note: o.note || '', given, due: o.due || nextDarDay(kid, given), status: 'todo', reps: 0 };
+    kid.tasks.push(t); return t;
+  }
+  /** ✅ memorized: it becomes 🟢 الجديد (a lesson portion dated that day) */
+  function completeTask(kid, id, day, grade) {
+    const t = kid.tasks.find(x => x.id === id); if (!t || t.status === 'done') return null;
+    const d = day || dayStr(), p = addPortion(kid, t.s, t.a, t.b, { src: 'dar', date: d });
+    Object.assign(t, { status: 'done', done: d, grade: grade || 0, pid: p.id }); kid.farDay = null; return p;
+  }
+  /** ↩️ undo a ✅ (removes the portion it made) */
+  function reopenTask(kid, id) {
+    const t = kid.tasks.find(x => x.id === id); if (!t || t.status !== 'done') return;
+    kid.portions = kid.portions.filter(p => p.id !== t.pid); delete kid.weak[t.pid];
+    Object.assign(t, { status: 'todo', done: '', grade: 0, pid: '' }); kid.farDay = null;
+  }
+  const GRADES = ['', 'محتاج إعادة', 'جيد', 'جيد جداً', 'ممتاز'];
+  /** a day at the دار: what he recited (tasks + grade), what is due next time, the sheikh's note */
+  function addSession(kid, o) {
+    const day = o.date || dayStr(), done = [];
+    for (const r of o.recited || []) { if (r.ok) { completeTask(kid, r.id, day, r.grade); done.push(r.id); } }
+    let next = null; if (o.next) next = addTask(kid, o.next.s, o.next.a, o.next.b, { date: day, note: o.next.note || '' });
+    const ss = { id: uid(), date: day, grade: o.grade || 0, note: o.note || '', done, next: next ? next.id : '' };
+    kid.sessions.push(ss); kid.sessions.sort((x, y) => (x.date < y.date ? -1 : 1)); return ss;
+  }
+  const taskLabel = t => label(t);
+
   /** today's plan, keeping the far rotation fixed for the whole day (and moving on tomorrow) */
   function todayPlan(kid, date) {
     const day = date || dayStr();
@@ -172,24 +212,30 @@
   function addMinutes(kid, day, m) { const L = logOf(kid, day); L.min = Math.max(0, Math.round((L.min + m) * 100) / 100); return L.min; }
   /** days in a row (ending today or yesterday) where the target was reached */
   function streak(kid, today) {
-    const t = today || dayStr(); let d = (kid.log[t] && kid.log[t].min >= kid.target) ? t : addDays(t, -1), n = 0;
-    while (kid.log[d] && kid.log[d].min >= kid.target) { n++; d = addDays(d, -1); }
+    const t = today || dayStr(), ok = d => kid.log[d] && kid.log[d].min >= kid.target;
+    let d = ok(t) ? t : addDays(t, -1), n = 0;
+    for (let guard = 0; guard < 4000; guard++) {
+      if (ok(d)) n++; else if (!isOffDay(kid, d)) break;          // 🌴 a rest day is skipped, not a break
+      d = addDays(d, -1);
+    }
     return n;
   }
   function week(kid, today) {
     const t = today || dayStr();
-    return Array.from({ length: 7 }, (_, i) => { const d = addDays(t, i - 6); return { d, day: DAYS[parse(d).getDay()], min: Math.round((kid.log[d] || {}).min || 0) }; });
+    return Array.from({ length: 7 }, (_, i) => { const d = addDays(t, i - 6); return { d, day: DAYS[parse(d).getDay()], min: Math.round((kid.log[d] || {}).min || 0), off: isOffDay(kid, d) }; });
   }
   function report(kid, today) {
     const t = today || dayStr(), w = week(kid, t), tot = totals(kid), g = groups(kid, t);
     const lessons = kid.portions.filter(p => p.src === 'dar' && daysBetween(p.date, t) < 7 && daysBetween(p.date, t) >= 0);
-    return `🌱 تقرير غرس — ${kid.name}\n📅 آخر 7 أيام: ${w.reduce((x, y) => x + y.min, 0)} دقيقة مراجعة (${w.filter(x => x.min >= kid.target).length} يوم وصل للهدف)\n` +
+    return `🌱 تقرير غرس — ${kid.name}\n📅 آخر 7 أيام: ${w.reduce((x, y) => x + y.min, 0)} دقيقة مراجعة (${w.filter(x => x.min >= kid.target).length} من ${w.filter(x => !x.off).length} يوم وصل للهدف)\n` +
       `🔥 أيام ورا بعض: ${streak(kid, t)}\n🟢 الجديد: ${g.new.map(label).join('، ') || '—'}\n` +
       (lessons.length ? `🕌 حصص الدار: ${lessons.map(label).join('، ')}\n` : '') +
+      (pendingTasks(kid).length ? `🎯 المطلوب للحصة الجاية: ${pendingTasks(kid).map(label).join('، ')}\n` : '') +
+      (kid.sessions.length && kid.sessions[kid.sessions.length - 1].note ? `💬 ملاحظة الشيخ: ${kid.sessions[kid.sessions.length - 1].note}\n` : '') +
       `📖 المحفوظ: ${tot.ayahs} آية • ${tot.surahs} سورة كاملة • ${tot.pct.toFixed(1)}% من القرآن\nبارك الله فيه 🤲`;
   }
 
-  const api = { Q, pad, dayStr, addDays, daysBetween, DAYS, KINDS, newKid, newState, migrate, validRange, addPortion, label, pagesP, lastLesson,
-    kindOf, groups, packShort, nextLesson, memorized, totals, units, isLessonDay, plan, todayPlan, rate, unrate, addMinutes, streak, week, report, logOf };
+  const api = { Q, pad, dayStr, addDays, daysBetween, DAYS, KINDS, newKid, newState, migrate, validRange, addPortion, label, pagesP, lastLesson, isOffDay,
+    kindOf, groups, packShort, nextLesson, pendingTasks, nextDarDay, addTask, completeTask, reopenTask, addSession, GRADES, taskLabel, memorized, totals, units, isLessonDay, plan, todayPlan, rate, unrate, addMinutes, streak, week, report, logOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GL = api;
 })(this);

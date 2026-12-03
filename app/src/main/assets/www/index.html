@@ -84,6 +84,24 @@ h2{font-size:21px;font-weight:800;margin:18px 4px 10px}
 .item .m{margin-inline-start:auto;font-weight:800;color:var(--mute);font-size:14px;white-space:nowrap}
 .item .weak{color:var(--red)}
 
+/* 🎯 tasks + 🕌 sessions */
+.task{background:linear-gradient(140deg,#fff3e6,#ffe7d1);border:2px solid #f3b27a;border-radius:24px;padding:14px;margin-bottom:14px}
+:root[data-theme=dark] .task{background:#2c2015;border-color:#7a4a22}
+.task .tt{display:flex;gap:12px;align-items:center}.task .tt i{font-style:normal;font-size:40px}
+.task .tt small{display:block;font-weight:800;color:#b0541a;font-size:13px}.task .tt b{font-size:30px;line-height:1.2;display:block}
+.tnote{background:rgba(255,255,255,.7);border-radius:14px;padding:8px 12px;font-weight:700;margin-top:10px;font-size:15px}
+:root[data-theme=dark] .tnote{background:rgba(0,0,0,.2)}
+.treps{display:grid;grid-template-columns:56px 1fr 1.4fr;gap:10px;align-items:center;margin:12px 0}
+.treps button{height:52px;border-radius:16px;background:#fff;font-weight:800;font-size:22px;box-shadow:0 4px 0 #f0c9a6}
+.treps button.plus{background:#e0681f;color:#fff;font-size:19px;box-shadow:0 4px 0 #a5450d}
+.treps button:active{transform:translateY(3px)}
+.treps div{text-align:center}.treps b{display:block;font-size:30px;font-weight:800;line-height:1;color:#b0541a}.treps small{font-weight:800;color:#b0541a;font-size:12px}
+.ssec{font-weight:800;font-size:17px;margin:14px 4px 8px;color:var(--g)}
+.srow{background:var(--card);border-radius:16px;padding:10px 12px;margin-bottom:8px;border:2px solid var(--line)}
+.srow b{font-size:21px}.srow small{display:block;color:var(--mute);font-weight:700;margin-bottom:6px}
+textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg2);border:2px solid var(--line);border-radius:14px;padding:10px 12px;width:100%;outline:none;resize:vertical}
+.tip{background:var(--card);border-radius:16px;padding:12px 14px;font-weight:700;text-align:right;margin:12px 0;line-height:1.8}
+
 /* portions */
 .por{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1.5px solid var(--line);width:100%;text-align:right}
 .por:last-child{border:0}
