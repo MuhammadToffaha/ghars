@@ -55,6 +55,12 @@ let failed = 0; const ok = (c, m) => { if (!c) { failed++; console.log('❌', m)
   const planMin = await p.evaluate(() => [...document.querySelectorAll('#todayBody .item .m')].reduce((x, e) => { const t = e.textContent; const h = /(\d+) س/.exec(t), m = /(\d+) د/.exec(t); return x + (h ? +h[1] * 60 : 0) + (m ? +m[1] : 0); }, 0));
   ok(planMin >= 60, 'plan fills at least 60 minutes: ' + planMin);
 
+  // 📖 ayahs open inside the app (Gr.openQuran), never the browser
+  await p.evaluate(() => { window.open = u => { window._opened = 'browser:' + u; }; Gr.openQuran = (u, t) => { window._opened = 'inapp:' + u + '|' + t; }; });
+  await p.locator('#todayBody .item').first().click(); await p.click('.ayah-link');
+  ok(await p.evaluate(() => /^inapp:https:\/\/quran\.com\/67\/1-10\|الملك 1–10$/.test(window._opened)), 'ayahs open in the in-app reader: ' + await p.evaluate(() => window._opened));
+  await p.evaluate(() => App.unpop());
+
   // ✅ rate an item, ⚠️ weak
   await p.locator('#todayBody .item').nth(1).click(); await p.click('.rates .r1');
   k = (await st()).kids[0]; ok(Object.keys(k.weak).length >= 1, 'محتاج مراجعة marks a weak spot');

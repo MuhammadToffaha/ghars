@@ -25,6 +25,7 @@ import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import android.view.ViewGroup.LayoutParams as ViewGroupLP
 
 /** 🌱 غرس — Quran memorization & daily review for the kids. UI = assets/www (HTML/JS), this class = native bridge "Gr". */
 class MainActivity : AppCompatActivity() {
@@ -71,7 +72,9 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                web.evaluateJavascript("App.back()") { r -> if (r != "true") finish() }
+                val r = reader
+                if (r != null) { if (r.canGoBack()) r.goBack() else closeReader(); return }
+                web.evaluateJavascript("App.back()") { res -> if (res != "true") finish() }
             }
         })
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -81,6 +84,64 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() { super.onResume(); Prefs.inForeground = true; js("window.App&&App.resume()") }
     override fun onPause() { super.onPause(); Prefs.inForeground = false; js("window.App&&App.pause()") }
     override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+
+    // ---------- 📖 in-app Quran reader (quran.com only) ----------
+    private var reader: WebView? = null
+    private var readerBox: android.widget.LinearLayout? = null
+    private fun quranHost(u: Uri) = u.scheme == "https" && (u.host ?: "").let { it == "quran.com" || it.endsWith(".quran.com") }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun openReader(url: String, title: String) = runOnUiThread {
+        val target = Uri.parse(url); if (!quranHost(target)) return@runOnUiThread
+        val existing = reader
+        if (existing != null) { existing.loadUrl(url); return@runOnUiThread }
+        val dp = resources.displayMetrics.density
+        val green = Color.parseColor("#1F8A5B")
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE); isClickable = true }
+        val bar = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            setBackgroundColor(green); setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        val close = android.widget.Button(this).apply {
+            text = "✕ رجوع"; textSize = 18f; setTextColor(green); isAllCaps = false
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 18 * dp }
+            setPadding((18 * dp).toInt(), 0, (18 * dp).toInt(), 0)
+            setOnClickListener { closeReader() }
+        }
+        val name = android.widget.TextView(this).apply {
+            text = "📖 $title"; textSize = 19f; setTextColor(Color.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding((12 * dp).toInt(), 0, (12 * dp).toInt(), 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        bar.addView(name, android.widget.LinearLayout.LayoutParams(0, ViewGroupLP.WRAP_CONTENT, 1f))
+        bar.addView(close, android.widget.LinearLayout.LayoutParams(ViewGroupLP.WRAP_CONTENT, (48 * dp).toInt()))
+        val prog = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val w = WebView(this).apply {
+            settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.mediaPlaybackRequiresUserGesture = true
+            webViewClient = object : WebViewClient() {
+                // stay on quran.com: other links are blocked (kids)
+                override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
+                    if (quranHost(req.url)) return false
+                    Toast.makeText(this@MainActivity, "📖 القرآن بس هنا 🙂", Toast.LENGTH_SHORT).show(); return true
+                }
+            }
+            webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onProgressChanged(v: WebView, p: Int) { prog.progress = p; prog.visibility = if (p >= 100) android.view.View.GONE else android.view.View.VISIBLE }
+            }
+        }
+        box.addView(bar, android.widget.LinearLayout.LayoutParams(ViewGroupLP.MATCH_PARENT, ViewGroupLP.WRAP_CONTENT))
+        box.addView(prog, android.widget.LinearLayout.LayoutParams(ViewGroupLP.MATCH_PARENT, (4 * dp).toInt()))
+        box.addView(w, android.widget.LinearLayout.LayoutParams(ViewGroupLP.MATCH_PARENT, 0, 1f))
+        (web.parent as FrameLayout).addView(box, FrameLayout.LayoutParams(ViewGroupLP.MATCH_PARENT, ViewGroupLP.MATCH_PARENT))
+        reader = w; readerBox = box
+        w.loadUrl(url)
+    }
+    fun closeReader() = runOnUiThread {
+        val w = reader ?: return@runOnUiThread
+        w.stopLoading(); w.loadUrl("about:blank")
+        (readerBox?.parent as? FrameLayout)?.removeView(readerBox)
+        w.destroy(); reader = null; readerBox = null
+    }
 
     fun js(code: String) = runOnUiThread { runCatching { web.evaluateJavascript(code, null) } }
     fun installMsg(m: String) = js("App.onInstallMsg(${JSONObject.quote(m)})")
@@ -146,6 +207,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface fun share(text: String) =
             openIntent(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "مشاركة"))
+        @JavascriptInterface fun openQuran(url: String, title: String) = openReader(url, title)
         @JavascriptInterface fun openUrl(url: String) = openIntent(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         @JavascriptInterface fun shareFile(name: String, content: String, mime: String) {
             val dir = File(cacheDir, "share").apply { mkdirs() }

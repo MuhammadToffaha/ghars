@@ -8,7 +8,7 @@
     load: () => localStorage.getItem('ghars') || '', save: s => localStorage.setItem('ghars', s),
     version: () => '1.0.dev', versionCode: () => 0, checkUpdate: () => App.onUpdate(''), installUpdate: () => {},
     getPref: (k, d) => localStorage.getItem('p_' + k) ?? d, setPref: (k, v) => localStorage.setItem('p_' + k, v),
-    share: t => (navigator.share ? navigator.share({ text: t }) : alert(t)), openUrl: u => window.open(u),
+    share: t => (navigator.share ? navigator.share({ text: t }) : alert(t)), openUrl: u => window.open(u), openQuran: u => window.open(u),
     shareFile: (n, c) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([c])); a.download = n; a.click(); },
     importBackup: () => {}, keepOn: () => {}, setReminder: () => {}, theme: () => {}
   };
@@ -154,7 +154,7 @@
     pop(`<h3 class="amiri" style="font-size:28px">${sur.name}${x.s2 ? ' ← ' + Q.surah(x.s2).name : ''}</h3><p class="muted" style="font-weight:700;margin:0">${x.s2 ? x.parts.length + ' سور كاملة' : x.a === 1 && x.b === sur.ayahs ? 'السورة كاملة' : 'من آية ' + x.a + ' إلى ' + x.b} • ${L.KINDS[x.kind].icon} ${L.KINDS[x.kind].name}</p>
       <p style="font-weight:800;margin:14px 0 0">${x.kind === 'prep' ? 'سمعتوا وقريتوا الدرس الجاي؟' : 'التسميع كان إزاي؟'}</p>
       <div class="rates"><button class="r3" onclick="App.doRate(3)">⭐ ممتاز</button><button class="r2" onclick="App.doRate(2)">👍 كويس</button>${x.kind === 'prep' ? '' : '<button class="r1" onclick="App.doRate(1)">⚠️ محتاج مراجعة</button>'}</div>
-      <button class="ayah-link" onclick="Gr.openUrl('${quranUrl(x.s, x.a, x.b)}')">📖 افتح الآيات (quran.com)</button>
+      <button class="ayah-link" onclick="App.readQ(${x.s},${x.a},${x.b})">📖 افتح الآيات</button>
       ${r ? '<br><br><button class="muted" style="font-weight:800" onclick="App.doRate(0)">↩️ شيل العلامة</button>' : ''}
       <button class="btn ghost" style="margin-top:14px" onclick="App.unpop()">رجوع</button>`);
   }
@@ -194,7 +194,7 @@
       <div class="tip">📅 اتطلب يوم ${dayName(t.given)}${t.due && !done ? ' • للحصة يوم ' + dayName(t.due) : ''}${done ? '<br>✅ اتحفظ يوم ' + dayName(t.done) + (t.grade ? ' • ' + L.GRADES[t.grade] : '') : ''}<br>🔁 قراها ${t.reps || 0} مرة${t.note ? '<br>💬 ' + esc(t.note) : ''}</div>
       ${done ? `<button class="btn ghost" onclick="App.undoTask('${id}')">↩️ لسه مخلصش (رجّعه مطلوب)</button>`
         : `<button class="btn" onclick="App.doneTask('${id}')">✅ خلص حفظه</button><div class="row2" style="margin-top:10px"><button class="btn ghost" onclick="App.unpop();App.taskForm('${id}')">✏️ تعديل</button><button class="btn ghost" style="color:var(--red)" onclick="App.delTask('${id}')">🗑️ مسح</button></div>`}
-      <button class="ayah-link" style="margin-top:12px" onclick="Gr.openUrl('${quranUrl(t.s, t.a, t.b)}')">📖 افتح الآيات (quran.com)</button>
+      <button class="ayah-link" style="margin-top:12px" onclick="App.readQ(${t.s},${t.a},${t.b})">📖 افتح الآيات</button>
       <button class="btn ghost" style="margin-top:12px" onclick="App.unpop()">رجوع</button>`);
   }
   function undoTask(id) { L.reopenTask(K(), id); save(); unpop(); render(); toast('↩️ رجع مطلوب'); }
@@ -304,7 +304,9 @@
   function pfIn() { pf.a = Number(val('pfA')) || 1; pf.b = Number(val('pfB')) || pf.a; }
   function step(w, d) { const max = Q.AYAHS[pf.s - 1]; pfIn(); pf[w] = Math.min(max, Math.max(1, pf[w] + d)); if (pf.a > pf.b) { if (w === 'a') pf.b = pf.a; else pf.a = pf.b; } pfDraw(); }
   function wholeS() { pf.a = 1; pf.b = Q.AYAHS[pf.s - 1]; pfDraw(); }
-  function openPf() { pfIn(); N.openUrl(quranUrl(pf.s, pf.a, Math.max(pf.a, pf.b))); }
+  function openPf() { pfIn(); readQ(pf.s, pf.a, Math.max(pf.a, pf.b)); }
+  /** 📖 opens quran.com INSIDE the app (a reader screen with a big ✕), so the kids never leave غرس */
+  function readQ(s, a, b) { const u = quranUrl(s, a, b); try { (N.openQuran || N.openUrl)(u, Q.surah(s).name + ' ' + a + '–' + b); } catch (e) { window.open(u); } }
   function pfSet(k, v) { pf[k] = v; pfDraw(); }
   function savePortion() {
     pfIn(); const k = K(), max = Q.AYAHS[pf.s - 1];
@@ -448,7 +450,7 @@
 
   window.App = {
     taskPop, doneTask, finishTask, undoTask, delTask, taskForm, saveTask, rep, sessionForm, sesRec, sesNext, saveSession, sessionPop, delSession, toggleOff,
-    home, tab, openKid, kidForm, saveKid, startTimer, pauseTimer, addManual, doManual, itemTap, doRate, portionForm, toggleList, filterS, pickS, pfIn, step,
+    readQ, home, tab, openKid, kidForm, saveKid, startTimer, pauseTimer, addManual, doManual, itemTap, doRate, portionForm, toggleList, filterS, pickS, pfIn, step,
     wholeS, openPf, pfSet, savePortion, delPortion, doDel, oldForm, pickOld, pickRange, saveOld, shareReport, toggleDay, kset, saveRemind, delKid, doDelKid,
     appSettings, setDark, pref, backup, restore, onImport, doImport, checkNow, onUpdate, showUpdate, doUpdate, onProgress, onInstallMsg, close, unpop, render,
     /** the app went to the background: keep the timer running (time is counted from the start), just stop drawing */
