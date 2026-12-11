@@ -83,6 +83,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() { super.onResume(); Prefs.inForeground = true; js("window.App&&App.resume()") }
     override fun onPause() { super.onPause(); Prefs.inForeground = false; js("window.App&&App.pause()") }
+    override fun onStop() { super.onStop(); UpdateWorker.now(this) }
     override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
 
     // ---------- 📖 in-app Quran reader (quran.com only) ----------

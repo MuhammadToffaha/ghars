@@ -131,8 +131,10 @@ let failed = 0; const ok = (c, m) => { if (!c) { failed++; console.log('❌', m)
   ok((await st()).kids[0].days.length === 5, 'lesson days editable');
   await p.evaluate(() => App.home()); await p.click('.gear');
   ok((await p.textContent('#sheet')).includes('Designed by Muhammad Toffaha'), 'credit line');
-  await p.evaluate(() => App.onUpdate(JSON.stringify({ code: 7, name: 'x', notes: '', url: 'u' })));
-  ok((await p.textContent('#pop')).includes('1.0.7'), '🎁 update pop-up');
+  await p.evaluate(() => { App.unpop && App.unpop(); App.onUpdate(JSON.stringify({ code: 7, name: 'x', notes: '', url: 'u' })); });
+  ok(!(await p.textContent('#pop')).includes('1.0.7'), 'silent update: no pop-up on its own');
+  await p.evaluate(() => { App._manual = true; App.onUpdate(JSON.stringify({ code: 7, name: 'x', notes: '', url: 'u' })); });
+  ok((await p.textContent('#pop')).includes('1.0.7'), 'update shown when you check yourself');
 
   ok(!errs.length, 'no JS errors ' + errs.join(' | '));
   await b.close();

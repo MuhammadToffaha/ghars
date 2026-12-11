@@ -34,7 +34,7 @@ class InstallReceiver : BroadcastReceiver() {
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        Notify.show(ctx, 1, "✅ غرس اتحدّث", "النسخة " + BuildConfig.VERSION_NAME, ctx.packageManager.getLaunchIntentForPackage(ctx.packageName))
+        // silent: no "updated" notification
         UpdateWorker.schedule(ctx)
     }
 }
